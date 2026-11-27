@@ -12,8 +12,8 @@ const t = (name, cond) => {
   if (cond) { pass++; console.log('PASS ' + name); } else { fail++; console.log('FAIL ' + name); }
 };
 
-const CDN_BASE = 'https://cdn.jsdelivr.net/gh/54-39/auto-homework-engine@master/';
-const CDN = (rev) => `https://cdn.jsdelivr.net/gh/54-39/auto-homework-engine@${rev}/`;
+const CDN_BASE = 'https://cdn.jsdelivr.net/gh/aionlumen/auto-homework-engine@master/';
+const CDN = (rev) => `https://cdn.jsdelivr.net/gh/aionlumen/auto-homework-engine@${rev}/`;
 const DEFAULT_SHA = 'c1d2e3f40516273849abcdef0123456789abcdef';
 
 function mkRoot(version, extra = {}) {

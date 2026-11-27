@@ -11,8 +11,10 @@
   const R = {
     list: /\/page\/active\/stuActiveList/,
     quiz: /\/page\/quiz\/stu\/answerQuestion2/,
+    /* 已提交的练习会跳到查看页（只有「我的答案」，没有提交按钮），不能当答题页处理 */
+    quizView: /\/page\/quiz\/stu\/quizStudentQuestion/,
     vote: /\/page\/qvote\/stu\/answerQvote/,
-    grab: /\/page\/answer\/stuAnswer/,
+    grab: /\/page\/answer\/stu(?:Quick)?Answer/,
     sign: /\/page\/sign\/signIn/,
     topic: /groupweb\.chaoxing\.com\/course\/topic\//,
   };
@@ -22,6 +24,15 @@
 
   const getState = async () => (await chrome.storage.local.get(KEY))[KEY] || null;
   const setState = async (s) => chrome.storage.local.set({ [KEY]: s });
+
+  /* 当前登录用户名：课程页顶部就显示（如「刘臣俊」），一进页面存本地，
+     讨论页靠它认出哪条回复是自己的——比找「编辑/删除」按钮稳。 */
+  const USER_KEY = 'hwUserName';
+  async function rememberUser() {
+    const name = norm(document.querySelector('.Header .headRight .name p, .headRight .name p')?.textContent);
+    if (!name || name.length > 12) return;
+    if ((await chrome.storage.local.get(USER_KEY))[USER_KEY] !== name) await chrome.storage.local.set({ [USER_KEY]: name });
+  }
   const params = () => {
     const p = new URLSearchParams(location.search);
     return {
@@ -71,24 +82,39 @@
     const s = await getState();
     renderBar(s);
     if (!s) return;
-    if (!s.active || running) {
-      /* 未托管时也同步一次任务清单，面板才能看到「已结束的不再出现」 */
-      for (let i = 0; i < 24 && !document.querySelectorAll('.bottomList li').length; i++) await wait(500);
-      const fresh0 = readTasks();
-      if (fresh0.length) { s.queue = fresh0.map((t) => ({ ...t })); await setState(s); }
-      return;
-    }
-    running = true;
+    rememberUser();
 
     /* 列表是异步拉取的：DOM 没就绪时读到 0 行会被误判成「没有任务」而直接收工，
        所以先等任务行出现（最多 12 秒），仍为空才按空处理。 */
     for (let i = 0; i < 24 && !document.querySelectorAll('.bottomList li').length; i++) await wait(500);
-
-    const p = params();
     const fresh = readTasks();
+    /* 换课程/换账号：任务 id 是老师发布的、所有学生共用，不能靠 id 判断。
+       用 courseid+clazzid+cpi 认人（cpi 每个学生在课程内唯一，且不像 enc 每次登录都变） */
+    const p0 = params();
+    const ident = ['v2', p0.courseId, p0.classId, p0.cpi].join('|');
+    const hasOld = Object.keys(s.permanent || {}).length > 0;
+    /* 没 identity 的旧记录证明不了是谁做的，清一次，之后都带 identity 判断 */
+    if (p0.cpi && hasOld && (!s.identity || s.identity !== ident)) {
+      s.permanent = {};
+      s.round = 0;
+      s.report = null;
+    }
+    if (p0.cpi) s.identity = ident;
     /* 用最新「进行中」列表覆盖队列：任务结束后不再出现在列表里 */
-    if (fresh.length) s.queue = fresh.map((t) => ({ ...t }));
-    else s.queue ||= [];
+    if (fresh.length) {
+      s.queue = fresh.map((t) => ({ ...t }));
+      /* 单击「只做这一题」：列表刷新会把重排结果冲掉，这里把指定那题重新排到最前 */
+      if (s.onlyId) {
+        const i = s.queue.findIndex((t) => t.id === s.onlyId);
+        if (i > 0) s.queue = [s.queue[i]].concat(s.queue.filter((_, j) => j !== i));
+      }
+    } else s.queue ||= [];
+
+    /* 未托管时只同步清单，面板才能看到最新任务状态 */
+    if (!s.active || running) { await setState(s); return; }
+    running = true;
+
+    const p = p0;
     s.params = p;
     s.listUrl = location.href;
     try { sessionStorage.setItem('hwTaskList', s.listUrl); } catch { /* 存不了就靠 state */ }
@@ -111,18 +137,18 @@
       return;
     }
 
-    /* 一轮走完：出清单，按托管设置决定刷新还是收工 */
+    /* 一轮走完：出清单。endAt=0 表示只跑一轮，到点也停 */
     s.round = (s.round || 0) + 1;
     s.report = buildReport(s);
     s.currentId = '';
-    if (s.endAt && Date.now() >= s.endAt) {
+    if (!s.endAt || Date.now() >= s.endAt) {
       s.active = false;
       await setState(s);
       renderBar(s);
       return;
     }
     const cfg = (await chrome.storage.local.get('config')).config || {};
-    const gap = Math.max(1, Number(cfg.taskHostMin) || 2) * 60000;
+    const gap = Math.max(1, Number(cfg.taskHostMin) || 1) * 60000;
     await setState(s);
     renderBar(s);
     setTimeout(() => location.reload(), gap);
@@ -131,20 +157,85 @@
   function buildReport(s) {
     const done = [], miss = [];
     const TYPE = { 2: '签到', 4: '抢答', 5: '讨论', 42: '练习', 43: '投票', 14: '问卷' };
+    /* 未完成项给人看的：标题截短 + 原因精简，别把整段题干塞进去 */
+    const SHORT = [
+      [/题干信息不全/, '题干信息不全，需人工'],
+      [/已经回复过|之前已回复过/, '已回复过'],
+      [/手势签到|重绘.*手势/, '手势签到，需人工'],
+      [/抢答题未处理/, '抢答未处理（设置里可开）'],
+      [/未处理（可能页面加载失败）/, '未处理'],
+      [/找不到任务入口/, '找不到入口'],
+      [/未提交|提交/, ''],
+    ];
     for (const t of s.queue || []) {
       const r = s.permanent?.[t.id];
-      const name = `[${TYPE[t.type] || t.type}] ${t.title}`;
-      if (!r) { miss.push(name + ' —— 未处理（可能页面加载失败）'); continue; }
-      if (r.status === 'done') done.push(name);
-      else miss.push(name + ' —— ' + (r.reason || '未完成'));
+      const type = TYPE[t.type] || t.type;
+      const title = String(t.title || type).replace(/\s+/g, ' ').trim().slice(0, 28);
+      const tag = type + ' ' + title;
+      if (!r) { miss.push({ tag, why: '未处理' }); continue; }
+      if (r.status === 'done') { done.push(tag); continue; }
+      let why = String(r.reason || '未完成');
+      for (const [re, short] of SHORT) if (re.test(why)) { why = short; break; }
+      why = why.replace(/^[^，。]*（([^）]*)），?/, '').replace(/\s+/g, ' ').trim().slice(0, 34) || '未完成';
+      miss.push({ tag, why });
     }
     return { at: new Date().toLocaleTimeString(), done: done.length, miss };
   }
 
   let running = false;
 
+  /* ---------- 逐步检查：提交前 / 换下一题前停一下，把待提交内容摊开给人看 ---------- */
+  function askCheck(stage, detail) {
+    return new Promise((resolve) => {
+      document.getElementById('hw-step-check')?.remove();
+      const host = document.createElement('div');
+      host.id = 'hw-step-check';
+      host.style.cssText = 'position:fixed;left:50%;top:0;transform:translateX(-50%);z-index:2147483647';
+      document.documentElement.appendChild(host);
+      const root = host.attachShadow({ mode: 'open' });
+      root.innerHTML = `<style>
+        .box{width:min(680px,92vw);background:#fff;border:1px solid #9DBBEA;border-radius:0 0 10px 10px;box-shadow:0 8px 24px rgba(37,99,235,.18);font:13px/1.6 system-ui,"Microsoft YaHei",sans-serif;color:#1F2937;overflow:hidden}
+        .hd{display:flex;align-items:center;gap:8px;padding:10px 14px;background:#EFF5FF;border-bottom:1px solid #D6E4FA;cursor:default}
+        .hd b{color:#1D4ED8;font-size:13px}
+        .hd .hint{margin-left:auto;color:#64748B;font-size:12px}
+        .body{max-height:38vh;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;padding:12px 14px;margin:0;font-size:12.5px;line-height:1.7}
+        .btns{display:flex;gap:10px;justify-content:flex-end;padding:0 14px 12px}
+        button{height:32px;padding:0 16px;border-radius:6px;font-size:13px;cursor:pointer}
+        .hold{background:#fff;color:#374151;border:1px solid #CBD5E1}
+        .go{background:#2563EB;color:#fff;border:0}
+        .mini{position:fixed;right:16px;top:16px;display:flex;gap:8px;align-items:center;padding:8px 12px;background:#fff;border:1px solid #9DBBEA;border-radius:8px;box-shadow:0 6px 18px rgba(37,99,235,.2);font:12.5px/1.4 system-ui,"Microsoft YaHei",sans-serif;color:#1D4ED8}
+        .mini button{height:28px;padding:0 12px;font-size:12.5px}
+      </style>
+      <div class="box"><div class="hd"><b>任务跟进 · ${stage}</b><span class="hint">检查完点「继续」</span></div><pre class="body"></pre>
+        <div class="btns"><button class="hold">停在这里检查</button><button class="go">继续</button></div></div>`;
+      const body = root.querySelector('.body');
+      body.textContent = detail;
+      const done = () => { host.remove(); chrome.storage.local.remove('hwTaskPause'); resolve(); };
+      root.querySelector('.go').onclick = done;
+      /* 停下来时收起成右上角小条，把页面让出来，方便核对实际填入的内容 */
+      root.querySelector('.hold').onclick = () => {
+        chrome.storage.local.set({ hwTaskPause: { stage: stage.replace(/（恢复）/g, ''), detail: String(detail).slice(0, 500), at: Date.now() } });
+        /* 收起成右上角小条：直接把外层容器改成小条，避免嵌套 fixed 被外层 transform 带偏 */
+        host.style.cssText = 'position:fixed;left:auto;right:16px;top:16px;transform:none;z-index:2147483647';
+        root.replaceChildren();
+        const mini = document.createElement('div');
+        mini.className = 'mini';
+        mini.innerHTML = '<span>已暂停 · ' + stage + '</span><button class="go">继续执行</button>';
+        mini.querySelector('.go').onclick = done;
+        root.appendChild(mini);
+      };
+    });
+  }
+
+  async function stepCheck(stage, detail) {
+    const cfg = (await chrome.storage.local.get('config')).config || {};
+    if (cfg.taskStepCheck !== true) return;
+    await askCheck(stage, detail);
+  }
+
   /* 任务页处理完统一回列表 */
   async function finish(status, reason) {
+    if (status === 'done') await stepCheck('换下一题前', '本题已完成，即将返回任务列表。\n' + (reason || ''));
     /* 重新读最新状态再写：否则会用任务开始时那份旧状态把「停止托管」覆盖回去 */
     const latest = (await getState()) || {};
     latest.permanent ||= {};
@@ -183,14 +274,36 @@
     });
   }
 
-  function clickOption(opts, ans) {
-    const letters = [...new Set(String(ans).toUpperCase().match(/[A-H]/g) || [])];
-    const byText = opts.find((o) => norm(o.text) === norm(ans)) || opts.find((o) => norm(o.text).includes(norm(ans)));
+  /* 选项节点不能缓存：等 AI 答复的几秒里题目会重渲染，缓存的 li 已脱离文档，点它没反应。
+     每次按下标重新查一遍，点完回读 li.active 校验，没选上就报错，不能装作答好了。 */
+  async function pickOptions(index, ans) {
+    const lis = () => [...(document.querySelectorAll('.question-box .question-item')[index]?.querySelectorAll('.option-list li') || [])];
+    const raw = String(ans).toUpperCase();
+    const letters = [...new Set(raw.match(/[A-H]/g) || [])];
+    const want = new Set();
     if (letters.length) {
-      for (const k of letters) { const o = opts.find((x) => x.key === k); if (o) o.clickEl.click(); }
-      return letters.length > 0;
+      for (const k of letters) {
+        const j = 'ABCDEFGH'.indexOf(k);
+        if (j >= 0 && lis()[j]) want.add(j);
+      }
+    } else {
+      const j = lis().findIndex((li) => {
+        const t = norm(li.textContent).replace(/^[A-H]\s*/, '');
+        return t === norm(ans) || t.includes(norm(ans)) || norm(ans).includes(t);
+      });
+      if (j >= 0) want.add(j);
     }
-    if (byText) { byText.clickEl.click(); return true; }
+    if (!want.size) return false;
+    const got = () => lis().map((li, j) => (/active|check_answer/.test(li.className) ? j : -1)).filter((j) => j >= 0);
+    for (const j of want) { lis()[j]?.click(); await wait(320); }
+    /* 多选题连点时平台会把先选的冲掉（实测只留最后一个）：回读后把缺的补上，缺几次补几次 */
+    for (let round = 0; round < 3; round++) {
+      await wait(400);
+      const have = got();
+      const missing = [...want].filter((j) => !have.includes(j));
+      if (!missing.length) return true;
+      for (const j of missing) { lis()[j]?.click(); await wait(320); }
+    }
     return false;
   }
 
@@ -205,17 +318,43 @@
     return null;
   }
 
+  /* 填空题：找题目里的输入框逐空写入（多空按换行/分号拆）；没有输入框就交给人工 */
+  async function fillBlanks(index, ans) {
+    const item = document.querySelectorAll('.question-box .question-item')[index];
+    const fields = [...(item?.querySelectorAll('input, textarea') || [])]
+      .filter((el) => visible(el) && !/radio|checkbox|hidden|file|submit|button/i.test(el.type || ''));
+    if (!fields.length) return false;
+    const parts = String(ans).split(/\s*(?:\|\|\||\n|；|;)\s*/).map((s) => s.trim()).filter(Boolean);
+    for (let i = 0; i < fields.length; i++) {
+      const el = fields[i];
+      el.focus();
+      el.value = parts.length === fields.length ? parts[i] : (parts[i] || parts[0] || '');
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      await wait(200);
+    }
+    return true;
+  }
+
   async function fillQuizPage() {
     const qs = readQuiz();
     if (!qs.length) throw new Error('未识别到题目');
-    for (const q of qs) {
-      const type = q.kind === 'judge' ? 'judge' : q.options.length ? (q.kind === 'multi' ? 'multi' : 'choice') : 'subjective';
+    const filled = [];
+    for (let i = 0; i < qs.length; i++) {
+      const q = qs[i];
+      const type = q.kind === 'judge' ? 'judge'
+        : q.options.length ? (q.kind === 'multi' ? 'multi' : 'choice')
+        : (/_{2,}|＿{2,}|（\s*）|\(\s*\)/.test(q.stem) ? 'blank' : 'subjective');
       const r = await ask({ type, stem: q.stem, options: q.options.map(({ key, text }) => ({ key, text })), blanks: 0 });
-      if (type === 'multi' || type === 'choice' || type === 'judge') {
-        if (!clickOption(q.options, r)) throw new Error('答案与选项不匹配：' + r.slice(0, 30));
+      if (q.options.length) {
+        if (!(await pickOptions(i, r))) throw new Error('答案与选项不匹配：' + r.slice(0, 30));
+      } else {
+        await fillBlanks(i, r); // 没有可填输入框（简答/富文本）就留给人
       }
+      filled.push('题干：' + q.stem.slice(0, 300) + '\n答案：' + r);
       await wait(300);
     }
+    return filled;
   }
 
   const submitBtn = () => [...document.querySelectorAll('button,.btn,a,div')]
@@ -226,8 +365,15 @@
     const cands = [...document.querySelectorAll('button,div,a')]
       .filter((el) => visible(el) && /^(提交|交卷|完成答题)$/.test(norm(el.textContent)))
       .sort((a, b) => norm(a.textContent).length - norm(b.textContent).length);
-    const btn = cands.find((el) => /btn|submit|act/i.test(String(el.className))) || cands[0];
+    /* 练习题页有两个「提交」：底部固定栏的 div.bottom-btn 点了没反应，真正生效的是 div.submit-btn，
+       必须先挑后者，否则点了等 12 秒超时会被误判成提交失败。 */
+    const btn = cands.find((el) => /submit/i.test(String(el.className)))
+      || cands.find((el) => /btn|act/i.test(String(el.className)))
+      || cands[0];
     if (!btn) throw new Error('找不到提交按钮');
+    /* 提交按钮在长页面底部（视口外）：不滚过去就点，平台会当没点，然后超时误判失败 */
+    btn.scrollIntoView({ block: 'center' });
+    await wait(400);
     const startHref = location.href;
     btn.click();
     let confirmed = false, asked = false;
@@ -246,13 +392,16 @@
 
   async function onQuiz(s) {
     try {
+      /* 已提交过的练习可能直接给查看页：先看有没有「已提交」字样且没有提交按钮，有就记完成 */
+      if (/已提交|已完成/.test(document.body.innerText || '') && !submitBtn()) return finish('done', '这道练习已提交过');
       if (!(await waitFor('.question-box .question-item'))) throw new Error('题目页未加载出来');
-      if (!submitBtn()) return finish('skip', '这题已提交过（页面上没有提交按钮）');
+      if (!submitBtn()) return finish('done', '这题已提交过（页面上没有提交按钮）');
       const qs0 = readQuiz();
       if (!qs0.length || qs0.some((q) => !q.stem)) throw new Error('题目还没加载完整，稍后重试');
-      const bad = qs0.map((q) => HW.AIDetection?.incomplete?.(q.stem) || '').find(Boolean);
+      const cfgQ = (await chrome.storage.local.get('config')).config || {};
+      const bad = cfgQ.ignoreIncomplete === true ? '' : qs0.map((q) => HW.AIDetection?.incomplete?.(q.stem) || '').find(Boolean);
       if (bad) return finish('skip', '题干信息不全（' + bad + '），请补充材料或自己作答');
-      await fillQuizPage();
+      await fillQuizPage().then((filled) => stepCheck('提交前', '【练习】\n' + filled.join('\n\n')));
       await submitPage();
       await finish('done');
     } catch (e) { await finish('fail', e.message || String(e)); }
@@ -264,7 +413,8 @@
       if (!(await waitFor('.question-lists li.question-list a'))) throw new Error('投票页未加载出来');
       const stem = norm(document.querySelector('.vote-info .question-name, .vote-info p, .vote-info')?.textContent).slice(0, 2000);
       if (!stem) throw new Error('投票题目还没加载出来');
-      const bad = HW.AIDetection?.incomplete?.(stem) || '';
+      const cfgV = (await chrome.storage.local.get('config')).config || {};
+      const bad = cfgV.ignoreIncomplete === true ? '' : (HW.AIDetection?.incomplete?.(stem) || '');
       if (bad) return finish('skip', '题干信息不全（' + bad + '），请补充材料或自己作答');
       /* 选项是 li.question-list，选中态 = 该 li 带 active */
       const items = [...document.querySelectorAll('.question-lists li.question-list')].filter(visible);
@@ -273,6 +423,7 @@
       const r = await ask({ type: 'judge', stem, options: labels.map((text, i) => ({ key: 'ABCDEFGH'[i], text })), blanks: 0 });
       const hit = /对|正确|是/.test(r) ? 0 : 1;
       const target = items[Math.min(hit, items.length - 1)];
+      await stepCheck('提交前', '【投票】\n' + stem.slice(0, 300) + '\n选择：' + labels[Math.min(hit, items.length - 1)]);
       (target.querySelector('a') || target).click(); // 只有点 a 才会选中
       await wait(500);
       if (!target.classList.contains('active') && !target.querySelector('a.active')) throw new Error('投票选项没有选中');
@@ -284,16 +435,23 @@
   /* ---------- 抢答：有题先答再抢，没题直接抢 ---------- */
   async function onGrab(s) {
     const cfg = (await chrome.storage.local.get('config')).config || {};
-    if (cfg.taskGrab !== true) return finish('skip', '抢答题未开启（设置里可打开）');
+    /* 抢答题策略：off 不处理 / grab 只抢 / blank 只答填空 / text 只答非填空 / all 全答 */
+    const mode = cfg.taskGrabMode || 'blank';
+    if (mode === 'off') return finish('skip', '抢答题未处理（设置里可开启）');
     try {
       await waitFor('#quickAnswer', 12000);
-      const text = document.body.innerText || '';
-      if (/抢答已结束|很遗憾/.test(text)) throw new Error('抢答已结束');
+      /* 「很遗憾，抢答已结束」这类节点页面里一直存在，只是隐藏；必须看可见性，不能按整页文字判断 */
+      const ended = [...document.querySelectorAll('#noAnswerList, .empty-data')].find((el) => el.getClientRects().length);
+      if (ended) throw new Error('抢答已结束');
+      /* 已出结果的抢答页会显示正确答案和排名榜，但任务列表仍标「进行中」：别当失败反复重进 */
+      if (/正确答案|我的排名/.test(document.body.innerText || '')) return finish('done', '抢答已结束（页面已出结果）');
       /* 先答后抢：题干在顶部 textarea，答案写在 #answerButton 的 textarea，再点「抢」 */
       const stemEl = document.querySelector('.list-info-operate textarea') || document.querySelector('.top-con textarea');
       const stem = (stemEl?.value || stemEl?.textContent || '').trim();
       const box = document.querySelector('#answerButton textarea');
-      if (stem && box) {
+      const isBlank = /_{2,}|＿{2,}|（\s*）|\(\s*\)|填空/.test(stem);
+      const answerIt = mode === 'all' || (mode === 'blank' && isBlank) || (mode === 'text' && !isBlank);
+      if (answerIt && stem && box) {
         /* 取不到答案也要照样抢：有些老师只要求抢，不看答案 */
         try {
           const ans = await ask({ type: 'blank', stem, options: [], blanks: 0 });
@@ -308,6 +466,7 @@
       const btn = document.querySelector('#qiangdabutton.enable') ||
         [...document.querySelectorAll('.btn-quick')].find((el) => visible(el) && /^抢/.test(norm(el.textContent)) && !/已准备|上限/.test(norm(el.textContent)));
       if (!btn) throw new Error('抢答按钮不可用（可能未开启或人数已满）');
+      await stepCheck('提交前', '【抢答】\n' + (stem || '（题干为空）') + '\n答案：' + (box?.value || '（未填）'));
       btn.click();
       await wait(1500);
       const ok = /抢答成功|恭喜|已抢答/.test(document.body.innerText || '');
@@ -326,18 +485,41 @@
         await wait(500);
       }
       if (!title) throw new Error('话题页未加载出来（题干为空）');
-      const bad = HW.AIDetection?.incomplete?.(title) || '';
+      const cfgT = (await chrome.storage.local.get('config')).config || {};
+      const myName = (await chrome.storage.local.get(USER_KEY))[USER_KEY] || '';
+      const bad = cfgT.ignoreIncomplete === true ? '' : (HW.AIDetection?.incomplete?.(title) || '');
       if (bad) return finish('skip', '题干信息不全（' + bad + '），请补充材料或自己作答');
       const box = document.querySelector('.topicDetail_editContainer textarea');
       if (!title || !box) throw new Error('话题页结构不认识');
-      /* 本机记录优先：悬停才出现的「编辑/删除」经常读不到，会导致反复回复同一话题 */
+      /* 本机记录 + 页面双重校验。
+         教训（2026-11-27 实测重复回复）：回复列表是异步渲染的，进页面时立刻查会读到 0 条，
+         被当成「没答过」又发一遍。所以必须先等列表渲染，拿不准就跳过，绝不能盲发。 */
       const TOPICS = 'hwTaskTopics';
       const m = location.pathname.match(/\/([0-9a-f]{16,})_topicDiscuss/);
-      const topicKey = m ? m[1] : location.pathname;
+      const topicId = m ? m[1] : location.pathname;
       const topics = (await chrome.storage.local.get(TOPICS))[TOPICS] || {};
-      const own = topics[topicKey] || [...document.querySelectorAll('.topicDetail_replyList .topicDetail_replyItem')]
-        .some((it) => /编辑|删除/.test(it.querySelector('.operate_con')?.textContent || ''));
-      if (own) return finish('skip', '这个话题已经回复过');
+      /* 记录按话题 id 全局唯一：同一浏览器换账号也不再重发（重复回复绝对不允许，宁可不漏） */
+      const recorded = Object.keys(topics).some((k) => k === topicId || k.endsWith('|' + topicId));
+      if (recorded) return finish('done', '这个话题之前已回复过（本机记录）');
+
+      /* 等回复列表真的渲染出来；一直空着就无法判断是「没人回复」还是「没加载」，不能猜 */
+      const items = () => [...document.querySelectorAll('.topicDetail_replyList .topicDetail_replyItem')];
+      let loaded = false;
+      for (let i = 0; i < 24; i++) {
+        if (items().length) { loaded = true; break; }
+        if (/暂无回复|还没有回复|快来抢沙发/.test(document.body.innerText || '')) { loaded = true; break; }
+        await wait(500);
+      }
+      if (!loaded) return finish('skip', '回复列表没加载出来，无法确认是否已回复过，留给人工');
+      const replied = items().some((it) => /编辑|删除/.test(it.querySelector('.operate_con')?.textContent || ''))
+        || items().some((it) => /编辑|删除/.test(it.textContent || ''))
+        || (myName && items().some((it) => (it.textContent || '').includes(myName)));
+      if (replied) {
+        topics[topicId] = Date.now();
+        await chrome.storage.local.set({ [TOPICS]: topics });
+        return finish('done', '这个话题之前已回复过（页面上有本人回复）');
+      }
+
       const ans = await ask({ type: 'discuss', stem: title, options: [], blanks: 0 });
       if (!ans) throw new Error('AI 未返回内容');
       box.focus();
@@ -346,11 +528,18 @@
       await wait(600);
       const btn = [...document.querySelectorAll('.addReply')].find(visible);
       if (!btn) throw new Error('找不到回复按钮');
+      await stepCheck('提交前', '【讨论】\n' + title.slice(0, 200) + '\n回复：\n' + ans.slice(0, 200));
+      /* 点「回复」前最后再查一次页面：等 AI 答复的这几秒里列表可能已经渲染出本人回复 */
+      if (items().some((it) => /编辑|删除/.test(it.textContent || ''))) {
+        topics[topicId] = Date.now();
+        await chrome.storage.local.set({ [TOPICS]: topics });
+        return finish('done', '这个话题已经回复过（提交前复检发现）');
+      }
       btn.click();
       await wait(1500);
       const ok = (document.body.innerText || '').includes(ans.slice(0, 20));
       if (ok) {
-        topics[topicKey] = Date.now();
+        topics[topicId] = Date.now();
         await chrome.storage.local.set({ [TOPICS]: topics });
       }
       await finish(ok ? 'done' : 'fail', ok ? '' : '回复后未在页面看到内容，请人工确认');
@@ -383,8 +572,16 @@
     if (R.list.test(location.pathname)) return onList();
     const s = await getState();
     if (!s || !s.active) return;
+    /* 检查点停住后刷新了页面：把暂停条挂回来，点「继续」才接着走 */
+    const pause = (await chrome.storage.local.get('hwTaskPause')).hwTaskPause;
+    if (pause) {
+      if (Date.now() - (pause.at || 0) > 30 * 60000) await chrome.storage.local.remove('hwTaskPause');
+      else await askCheck(pause.stage + '（恢复）', pause.detail || '');
+    }
     if (R.sign.test(location.pathname)) return finish('skip', '手势签到需要重绘老师的手势，留给人工');
     if (R.quiz.test(location.pathname)) return onQuiz(s);
+    /* 练习查看页：这题之前已交过，直接记完成回列表，否则会一直卡在无提交按钮的页面上 */
+    if (R.quizView.test(location.pathname)) return finish('done', '这道练习已提交过');
     if (R.vote.test(location.pathname)) return onVote(s);
     if (R.grab.test(location.pathname)) return onGrab(s);
     /* 投票提交成功后平台会跳到详情页（studentQvote），这就算已完成，别再来回重试 */

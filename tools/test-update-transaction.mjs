@@ -31,10 +31,10 @@ function mockFetch({ failPath = '', failCount = 0 } = {}) {
     const value = String(url);
     requests.push(value);
     if (value.includes('commits/master.atom')) return response(`<id>tag:github.com,2008:Grit::Commit/${SHA}</id>`);
-    if (value.includes(`data.jsdelivr.com/v1/packages/gh/54-39/auto-homework-engine@${SHA}`)) {
+    if (value.includes(`data.jsdelivr.com/v1/packages/gh/aionlumen/auto-homework-engine@${SHA}`)) {
       return response(JSON.stringify({ files: Object.entries(files).map(([name, content]) => ({ name: '/' + name, hash: 'sha256-' + digest(content) })) }));
     }
-    const cdnPrefix = `https://cdn.jsdelivr.net/gh/54-39/auto-homework-engine@${SHA}/`;
+    const cdnPrefix = `https://cdn.jsdelivr.net/gh/aionlumen/auto-homework-engine@${SHA}/`;
     if (value.startsWith(cdnPrefix)) {
       const name = value.slice(cdnPrefix.length);
       if (name === failPath && failCount > 0) { failCount--; return error(); }

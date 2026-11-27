@@ -6,7 +6,7 @@
 <title>作业助手 · 工具设置</title>
 <style>
   :root{
-    color-scheme:light;--dd-h:36px;--dd-font:13px;--dd-radius:8px;--dd-line:#cbd2dc;
+    color-scheme:light;--dd-h:38px;--dd-font:13px;--dd-radius:8px;--dd-line:#CBD5E1;
     --bg:#f6f7f9; --surface:#fff; --side:#fbfbfd;
     --line:#e4e7ec; --line-soft:#eef1f5;
     --text:#16191d; --text-2:#5b6472; --muted:#6b7480;
@@ -131,11 +131,19 @@
   .confirm li{margin:0 0 6px}
   .confirm li:last-child{margin-bottom:0}
   .guide-meta{margin:12px 0 0;color:var(--muted);font-size:12px}
-  .app-form fieldset{min-width:0;margin:24px 0 0;padding:0;border:0}
+  .app-form fieldset{min-width:0;margin:0;padding:0;border:0}
   .app-form legend{padding:0;margin-bottom:12px;font-size:14px;font-weight:600}
+  /* 分组小标题：把一页里不同用途的项分开，扫一眼就知道在改哪一块。
+     每页第一个不带分隔线（.top），免得标题下面立刻又出现一条线。 */
+  .group-head{display:flex;align-items:baseline;gap:10px;margin:20px 0 10px;padding-top:18px;border-top:1px solid var(--line,#E3E8EF);font-size:12.5px;font-weight:600;color:var(--text-2);letter-spacing:.02em}
+  .group-head.top{margin-top:4px;padding-top:0;border-top:0}
+  .group-head .help{flex:none;margin-left:-4px}
+  .inline-num{display:inline-flex;align-items:center;gap:8px;color:var(--text)}
+  .inline-num input{width:64px;height:38px;padding:0 10px;border:1.5px solid #CBD5E1;border-radius:8px;font:inherit;font-size:13px;color:var(--text);background:#fff;box-sizing:border-box}
+  .inline-num em{font-style:normal;color:var(--text-2);white-space:nowrap}
   .app-form .app-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
   .app-form .app-field{position:relative;min-width:0;margin-bottom:14px}
-  .app-form .app-field>label{display:block;margin-bottom:5px;color:var(--text-2)}
+  .app-form .app-field>label,.app-form .app-field>.field-label{display:block;margin-bottom:5px;color:var(--text-2)}
   .app-form .app-field>.help{position:absolute;top:1px;right:0;margin-left:0}
   .app-form input:not([type=checkbox]),.app-form select{width:100%;min-height:36px;padding:7px 10px;border:1px solid #cbd2dc;border-radius:8px;background:var(--surface);color:var(--text);font:inherit}
   .app-form input:not([type=checkbox]):hover,.app-form select:hover{border-color:#9ba7b7}
@@ -143,17 +151,17 @@
   .app-form input:disabled,.app-form select:disabled{background:var(--ghost);color:var(--muted);cursor:not-allowed}
   .app-form .input-field{--input-top:14px;position:relative;padding-top:var(--input-top)}
   .app-form .app-grid .input-field{--input-top:26px}
-  .app-form .input-field input{height:38px;padding:0 14px;border:2px solid #c8c8c8;border-radius:999px}
+  .app-form .input-field input{height:38px;padding:0 12px;border:1.5px solid #CBD5E1;border-radius:8px;background:#fff;font:inherit;font-size:13px;color:var(--text);box-sizing:border-box;width:100%}
   .app-form .input-field input::placeholder{color:var(--muted);opacity:0}
   .app-form .input-field input:focus::placeholder{opacity:1}
-  .app-form .input-field label{position:absolute;left:14px;top:calc(var(--input-top) + 19px);transform:translateY(-50%);color:var(--text-2);pointer-events:none;transition:top .18s ease,transform .18s ease,color .18s ease}
+  .app-form .input-field label{position:absolute;left:12px;top:calc(var(--input-top) + 19px);transform:translateY(-50%);color:var(--text-2);pointer-events:none;transition:top .18s ease,transform .18s ease,color .18s ease}
   .app-form .input-field input:focus~label,.app-form .input-field input:not(:placeholder-shown)~label{top:var(--input-top);transform:translateY(-100%) scale(.9);transform-origin:left bottom}
   .app-form .input-field input:focus~label{color:#374151}
   .app-form .input-field input:focus{border-color:#64748b;outline:none;box-shadow:none}
-  .app-form .input-field .dd.settings-select .ddtrig{height:38px;padding:0 14px;border:2px solid #c8c8c8;border-radius:999px;background:var(--surface);font-size:13px}
-  .app-form .input-field .dd.settings-select .ddtrig:hover{border-color:#9ba7b7}
+  .app-form .input-field .dd.settings-select .ddtrig{height:38px;padding:0 12px;border:1.5px solid #CBD5E1;border-radius:8px;background:#fff;font-size:13px;box-sizing:border-box}
+  .app-form .input-field .dd.settings-select .ddtrig:hover{border-color:#94A3B8}
   .app-form .input-field .dd.settings-select .ddtrig:focus-visible{border-color:#64748b;box-shadow:none}
-  .app-form .input-field .dd.settings-select .ddtrig:disabled{background:var(--ghost);border-color:#c8c8c8}
+  .app-form .input-field .dd.settings-select .ddtrig:disabled{background:#EEF1F5;border-color:#CBD5E1}
   .app-form .input-field .dd.settings-select+label{top:var(--input-top);transform:translateY(-100%) scale(.9);transform-origin:left bottom;color:#374151}
   .app-form .check{margin:10px 0}
   .app-form .app-note{margin:6px 0 0;color:var(--text-2);font-size:12px;overflow-wrap:anywhere}
@@ -162,13 +170,14 @@
   .app-form .app-detail[open]>summary{margin-bottom:14px}
   .app-form .app-keys{list-style:none;margin:12px 0 0;padding:0}
   .app-form .app-keys li{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line-soft)}
+  .app-form .app-keys li:last-child{border-bottom:0}
   .app-form .app-key-info{flex:1;min-width:0;overflow-wrap:anywhere}
   .app-form .app-key-info strong{display:block;font-size:13px;font-weight:550}
   .app-form .app-key-info small{display:block;margin-top:2px;color:var(--text-2);font-variant-numeric:tabular-nums}
   .app-form .app-key-info .active{color:var(--ok)}
   .app-form .app-key-actions{display:flex;gap:6px;flex:none}
   .app-form .app-key-actions button{padding:5px 10px}
-  .app-form .app-save{margin-top:24px;padding-top:18px;border-top:1px solid var(--line)}
+  .app-form .app-save{margin-top:22px}
   @media (prefers-reduced-motion:reduce){
     .side button,button{transition:none}
     .update-progress progress::-webkit-progress-value{transition:none}
@@ -198,21 +207,19 @@
       <h1>作业助手</h1>
       <p>工具设置</p>
     </div>
-    <button type="button" data-sec="app" aria-controls="sec-app" aria-current="true">应用设置</button>
-    <button type="button" data-sec="watch" aria-controls="sec-watch">刷课</button>
-    <button type="button" data-sec="mem" aria-controls="sec-mem">记忆</button>
-    <button type="button" data-sec="notes" aria-controls="sec-notes">更新内容</button>
-    <button type="button" data-sec="upd" aria-controls="sec-upd">检测更新</button>
-    <button type="button" data-sec="diag" aria-controls="sec-diag">诊断</button>
+    <button type="button" data-sec="app" aria-controls="sec-app" aria-current="true">答题</button>
+    <button type="button" data-sec="course" aria-controls="sec-course">刷课与任务</button>
+    <button type="button" data-sec="upd" aria-controls="sec-upd">更新</button>
+    <button type="button" data-sec="other" aria-controls="sec-other">其他</button>
   </nav>
   <main class="main" id="main">
     <div class="content">
       <section id="sec-app" class="card" aria-labelledby="h-app">
-        <h2 id="h-app">应用设置<button type="button" class="help" aria-label="说明" data-tip="设置答题引擎、API Key 与答题偏好。
+        <h2 id="h-app">答题<button type="button" class="help" aria-label="说明" data-tip="设置答题引擎、API Key 与答题偏好。
 题目会发送至所选 AI 服务，请核对参考答案后自行提交。">?</button></h2>
         <form id="appForm" class="app-form">
           <fieldset id="appFields" disabled>
-            <legend>答题偏好</legend>
+            <div class="group-head top">引擎</div>
             <div class="app-grid">
               <div class="app-field">
                 <label for="engine">答题引擎</label>
@@ -229,7 +236,7 @@
             </div>
 
             <fieldset id="apiFields">
-              <legend>接口与 API Key</legend>
+              <div class="group-head">接口与 API Key</div>
               <div class="app-field">
                 <div class="input-field">
                   <input id="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder=" " aria-describedby="keyStatus">
@@ -275,35 +282,29 @@
             </fieldset>
 
             <fieldset id="bridgeFields" hidden>
-              <legend>免费模式（网页版）<button type="button" class="help" aria-label="说明" data-tip="连续题目沿用当前对话，每次读取本题的新回复。
-如遇登录或验证，请在对应 AI 页面手动处理；每题约 10～40 秒。">?</button></legend>
-              <div class="app-field">
-                <label for="bridgeProvider">提供方</label>
-                <select id="bridgeProvider"><option value="doubao">豆包（网页版）</option><option value="deepseek">DeepSeek（网页版）</option></select>
-                <button type="button" class="help" aria-label="说明" data-tip="两者都免费，都用你自己已登录的网页会话，无需 API Key。">?</button>
-              </div>
-              <div class="app-field">
-                <label for="bridgeViewMode">打开方式</label>
-                <select id="bridgeViewMode"><option value="split">分屏模式</option><option value="window">新窗口模式</option></select>
-                <button type="button" class="help" aria-label="说明" data-tip="点击「开始」时自动打开并复用所选 AI 页面。
+              <div class="group-head">免费模式<button type="button" class="help" aria-label="说明" data-tip="连续题目沿用当前对话，每次读取本题的新回复。
+如遇登录或验证，请在对应 AI 页面手动处理；每题约 10～40 秒。">?</button></div>
+              <div class="app-grid">
+                <div class="app-field">
+                  <label for="bridgeProvider">提供方</label>
+                  <select id="bridgeProvider"><option value="doubao">豆包（网页版）</option><option value="deepseek">DeepSeek（网页版）</option></select>
+                  <button type="button" class="help" aria-label="说明" data-tip="两者都免费，都用你自己已登录的网页会话，无需 API Key。">?</button>
+                </div>
+                <div class="app-field">
+                  <label for="bridgeViewMode">打开方式</label>
+                  <select id="bridgeViewMode"><option value="split">分屏模式</option><option value="window">新窗口模式</option></select>
+                  <button type="button" class="help" aria-label="说明" data-tip="点击「开始」时自动打开并复用所选 AI 页面。
 浏览器不支持自动分屏时使用新窗口。">?</button>
+                </div>
               </div>
               <div class="app-grid">
-                <div class="app-field"><div class="input-field"><input id="delayMin" type="number" min="1000" step="500" value="3000" placeholder=" " required><label for="delayMin">每题间隔下限（毫秒）</label></div></div>
-                <div class="app-field"><div class="input-field"><input id="delayMax" type="number" min="1500" step="500" value="8000" placeholder=" " required><label for="delayMax">每题间隔上限（毫秒）</label></div></div>
+                <div class="app-field"><div class="input-field"><input id="delayMin" type="number" min="1" step="0.5" value="3" placeholder=" " required><label for="delayMin">每题间隔下限（秒）</label></div></div>
+                <div class="app-field"><div class="input-field"><input id="delayMax" type="number" min="1.5" step="0.5" value="8" placeholder=" " required><label for="delayMax">每题间隔上限（秒）</label></div></div>
               </div>
             </fieldset>
             <div class="check-row">
               <label class="check"><input type="checkbox" id="rewriteConfirm" checked> 单题重问时先确认</label>
               <button type="button" class="help" aria-label="说明" data-tip="新答案与页面已填不同时只提示，再点一次重问才覆盖。">?</button>
-            </div>
-            <div class="check-row">
-              <label class="check"><input type="checkbox" id="taskGrab"> 任务跟进时自动处理抢答题（先填答案再点「抢」）</label>
-              <button type="button" class="help" aria-label="说明" data-tip="默认关闭。开启后遇到抢答题：页面上有题就先填答案再点「抢」，没有题就直接点「抢」。签到仍需人工。">?</button>
-            </div>
-            <div class="app-grid">
-              <div class="app-field"><div class="input-field"><input id="taskHostMin" type="number" min="1" max="30" step="1" value="2" placeholder=" " required><label for="taskHostMin">任务托管：每几分钟刷新一次（分钟）</label></div></div>
-              <div class="app-field"><div class="input-field"><input id="taskHostEnd" type="number" min="0" max="600" step="5" value="45" placeholder=" " required><label for="taskHostEnd">任务托管总时长（分钟，0 = 只跑一轮）</label></div></div>
             </div>
             <div class="actions app-save"><button type="submit" id="save">保存设置</button></div>
           </fieldset>
@@ -311,12 +312,13 @@
         </form>
       </section>
 
-      <section id="sec-watch" class="card" aria-labelledby="h-watch" hidden>
-        <h2 id="h-watch">刷课</h2>
-        <div class="field">
+      <section id="sec-course" class="card" aria-labelledby="h-course" hidden>
+        <h2 id="h-course">刷课与任务<button type="button" class="help" aria-label="说明" data-tip="刷课与任务跟进都作用于「中国共产党简史」这类课程页。
+刷课只放视频；任务跟进逐个完成随堂练习、投票、讨论等任务（面板里开始）。">?</button></h2>
+
+        <div class="group-head top">刷课</div>
+        <div class="app-field">
           <label for="watchSections">每门课程处理节数</label>
-          <button type="button" class="help" aria-label="说明" data-tip="面板里的「开始刷课」按这里设置的节数执行，不用再在面板上勾选项。
-选「前 N 节」时只处理进度低于 35% 的课程，每门从第一节起连续完成 N 节；口语小节按例外单列。">?</button>
           <select id="watchSections">
             <option value="0">整门课程（不限定节数）</option>
             <option value="1">前 1 节</option>
@@ -330,44 +332,35 @@
             <option value="9">前 9 节</option>
             <option value="10">前 10 节</option>
           </select>
+          <button type="button" class="help" aria-label="说明" data-tip="面板里的「开始刷课」按这里设置的节数执行，不用再在面板上勾选项。
+选「前 N 节」时只处理进度低于 35% 的课程，每门从第一节起连续完成 N 节；口语小节按例外单列。">?</button>
         </div>
         <div class="msg" id="watchMsg" role="status" aria-live="polite"></div>
+
+        <form id="taskForm" class="app-form">
+          <fieldset id="taskFields" disabled>
+            <div class="group-head">任务跟进<span class="notes-range">抢答策略、接管时长在面板里设</span></div>
+            <div class="app-field">
+              <label for="taskHostMin">刷新间隔</label>
+              <span class="inline-num"><input id="taskHostMin" type="number" min="1" max="30" step="1" value="1"><em>分钟刷新一次任务列表</em></span>
+              <button type="button" class="help" aria-label="说明" data-tip="只在托管中生效：到点重新读一遍任务列表，有新任务继续处理。">?</button>
+            </div>
+            <div class="check-row">
+              <label class="check"><input type="checkbox" id="ignoreIncomplete"> 信息不全的题也照写（如「第 256 页练习」「本单元单词」；抢答题不受影响）</label>
+              <button type="button" class="help" aria-label="说明" data-tip="默认关闭：题干指到课本页码、课堂讲授内容等就直接留给你。开启后交给 AI 照写，风险自负。">?</button>
+            </div>
+            <div class="actions app-save"><button type="submit" id="taskSave">保存任务设置</button></div>
+          </fieldset>
+          <div class="msg" id="taskMsg" role="status" aria-live="polite"></div>
+        </form>
       </section>
 
-      <section id="sec-mem" class="card" aria-labelledby="h-mem" hidden>
-        <h2 id="h-mem">记忆<button type="button" class="help" aria-label="说明" data-tip="插件会把每道题的 AI 答案记在本机（答题记忆），同一题再次作答时直接使用；某道题一直答错时，清除后重新作答。
-清除只删答题记忆，不改动页面上已填写的答案，也不影响 API Key 与接口配置。">?</button></h2>
-        <p class="count" id="memCount" role="status" aria-live="polite">正在读取记忆条数…</p>
-        <div class="check-row">
-          <label class="check"><input id="memNever" type="checkbox"> 以后不再提示</label>
-          <button type="button" class="help" aria-label="说明" data-tip="点「清除答题记忆」直接清除，不显示确认。">?</button>
-        </div>
-        <div class="actions">
-          <button type="button" id="memClear">清除答题记忆</button>
-        </div>
-        <div class="msg" id="memMsg" role="status" aria-live="polite"></div>
-        <div class="confirm" id="memConfirm" hidden>
-          <p id="memConfirmBody"></p>
-          <div class="actions">
-            <button type="button" class="ghost" id="memCancel">取消</button>
-            <button type="button" class="danger" id="memGo">立即清除</button>
-          </div>
-        </div>
-      </section>
-
-      <section id="sec-notes" class="card" aria-labelledby="h-notes" hidden>
-        <h2 id="h-notes">更新内容<button type="button" class="help" aria-label="说明" data-tip="功能按加入时的小版本号标注，保留最近 3 个版本；Bug 修复只展示最新 1 个版本。
-最终上架 Edge 时，这一批功能统一改成大版本号。">?</button></h2>
-        <h3 class="notes-heading">功能增加<span class="notes-range">最近 3 个版本</span></h3>
-        <ul class="notes-list" id="notesFeatures"></ul>
-        <h3 class="notes-heading">Bug 修复<span class="notes-range">最新 1 个版本</span></h3>
-        <ul class="notes-list" id="notesFixes"></ul>
-      </section>
-
+      <!-- hw-upd-start -->
       <section id="sec-upd" class="card" aria-labelledby="h-upd" hidden>
-        <h2 id="h-upd">检测更新<button type="button" class="help" aria-label="说明" data-tip="打开本分区会自动检查一次（1 小时内不重复联网）。
+        <h2 id="h-upd">更新<button type="button" class="help" aria-label="说明" data-tip="进入本页会自动检查一次（1 小时内不重复联网）。
 检查出新版后，点「更新」即可下载、校验并替换；失败会自动重试一次，再失败恢复旧版（作业页面需 F5）。
 点「更新」提示“更新组件尚未连接”时，说明这台电脑还没装更新组件：点「运行」看安装步骤，按提示运行插件目录里的 install-updater.cmd，只做一次。">?</button></h2>
+        <div class="group-head top">检查更新</div>
         <div class="check-row">
           <label class="check"><input type="checkbox" id="updAuto" checked> 后台自动更新</label>
           <button type="button" class="help" aria-label="说明" data-tip="后台每小时检查一次，任务空闲时自动装上新版（答题、识题、解析和刷课中暂缓；失败不弹窗）。">?</button>
@@ -401,10 +394,36 @@
             <button type="button" class="ghost" id="updGuideClose">知道了</button>
           </div>
         </div>
-      </section>
 
-      <section id="sec-diag" class="card" aria-labelledby="h-diag" hidden>
-        <h2 id="h-diag">诊断</h2>
+        <div class="group-head">更新内容<span class="notes-range">功能最近 3 个版本，修复最新 1 个版本</span></div>
+        <ul class="notes-list" id="notesFeatures"></ul>
+        <ul class="notes-list" id="notesFixes"></ul>
+      </section>
+      <!-- hw-upd-end -->
+
+      <section id="sec-other" class="card" aria-labelledby="h-other" hidden>
+        <h2 id="h-other">其他</h2>
+
+        <div class="group-head top">记忆<button type="button" class="help" aria-label="说明" data-tip="插件会把每道题的 AI 答案记在本机（答题记忆），同一题再次作答时直接使用；某道题一直答错时，清除后重新作答。
+清除只删答题记忆，不改动页面上已填写的答案，也不影响 API Key 与接口配置。">?</button></div>
+        <p class="count" id="memCount" role="status" aria-live="polite">正在读取记忆条数…</p>
+        <div class="check-row">
+          <label class="check"><input id="memNever" type="checkbox"> 以后不再提示</label>
+          <button type="button" class="help" aria-label="说明" data-tip="点「清除答题记忆」直接清除，不显示确认。">?</button>
+        </div>
+        <div class="actions">
+          <button type="button" id="memClear">清除答题记忆</button>
+        </div>
+        <div class="msg" id="memMsg" role="status" aria-live="polite"></div>
+        <div class="confirm" id="memConfirm" hidden>
+          <p id="memConfirmBody"></p>
+          <div class="actions">
+            <button type="button" class="ghost" id="memCancel">取消</button>
+            <button type="button" class="danger" id="memGo">立即清除</button>
+          </div>
+        </div>
+
+        <div class="group-head">诊断</div>
         <div class="check-row">
           <label class="check"><input type="checkbox" id="diagnosticsEnabled" disabled> 记录诊断</label>
           <button type="button" class="help" aria-label="说明" data-tip="默认关闭。开启后才记录异常与页面现场。

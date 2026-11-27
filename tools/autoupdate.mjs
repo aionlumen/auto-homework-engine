@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-const REPO = '54-39/auto-homework-engine';
+const REPO = 'aionlumen/auto-homework-engine';
 const API = `https://api.github.com/repos/${REPO}`;
 const ATOM = `https://github.com/${REPO}/commits/master.atom`;
 const CDN = (rev) => `https://cdn.jsdelivr.net/gh/${REPO}@${rev}/`;

@@ -2,7 +2,7 @@
 
 适用于 Chrome / Edge 的超星学习通助手，支持 AI 辅助答题、课程学习队列和豆包网页桥接。
 
-[下载最新版](https://github.com/54-39/auto-homework-engine/releases/latest) · [更新说明](https://github.com/54-39/auto-homework-engine/releases) · [问题反馈](https://github.com/54-39/auto-homework-engine/issues)
+[下载最新版](https://github.com/aionlumen/auto-homework-engine/releases/latest) · [更新说明](https://github.com/aionlumen/auto-homework-engine/releases) · [问题反馈](https://github.com/aionlumen/auto-homework-engine/issues)
 
 ## 主要功能
 
@@ -21,7 +21,7 @@
 
 Edge 用户也可从 [Edge 扩展商店](https://microsoftedge.microsoft.com/addons/detail/cblgpldccbkadljnllpjlodafooehngg) 安装，商店版由浏览器管理更新。
 
-1. 在 [下载页面](https://github.com/54-39/auto-homework-engine/releases/latest) 选择 `homework-helper-版本号.zip`，解压到固定文件夹。
+1. 在 [下载页面](https://github.com/aionlumen/auto-homework-engine/releases/latest) 选择 `homework-helper-版本号.zip`，解压到固定文件夹。
 2. 打开 `chrome://extensions` 或 `edge://extensions`，开启「开发者模式」。
 3. 点击「加载已解压的扩展程序」，选择包含 `manifest.json` 的插件文件夹。
 4. 打开超星页面，允许插件访问当前网站，点击页面上的悬浮按钮展开面板。
@@ -90,6 +90,6 @@ AI 参考答案可能有误，请自行核对。配置和答题记忆保存在�
 - **v0.9.27**：豆包并排查看；课程列表增加手动刷新入口。
 - **v0.9.26**：长时间没有实际进展时，自动记录停滞现场。
 
-修复与维护记录请查看 [Release 说明](https://github.com/54-39/auto-homework-engine/releases)。
+修复与维护记录请查看 [Release 说明](https://github.com/aionlumen/auto-homework-engine/releases)。
 
 </details>

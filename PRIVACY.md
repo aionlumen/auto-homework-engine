@@ -74,4 +74,4 @@
 
 ## 10. 联系方式
 
-如有题目问题反馈、隐私相关问题或反馈数据删除请求，请发送邮件至 <wantoecho545@gmail.com>。也可通过项目 Issues 页面联系：<https://github.com/54-39/auto-homework-engine/issues>。请勿在公开 Issues 中发布个人信息、密码或 API Key。
+如有题目问题反馈、隐私相关问题或反馈数据删除请求，请发送邮件至 <wantoecho545@gmail.com>。也可通过项目 Issues 页面联系：<https://github.com/aionlumen/auto-homework-engine/issues>。请勿在公开 Issues 中发布个人信息、密码或 API Key。

@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 
 import { fileURLToPath } from 'node:url';
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..');
-const REPO = 'repos/54-39/auto-homework-engine';
+const REPO = 'repos/aionlumen/auto-homework-engine';
 const PUSH = process.argv.includes('--push');
 const VERSION = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8')).version;
 const MESSAGE = process.argv.find((a) => a.startsWith('--message='))?.slice(10) || ('Release v' + VERSION);

@@ -72,8 +72,8 @@
     button.act.ghost{background:#fff;color:#374151;border:1px solid #CCD2D9;font-weight:400}
     button.act:disabled{opacity:.45;cursor:not-allowed}
     .panel.watchmode .homework-only{display:none}
-    /* 刷课没有单题解析，隐藏入口 */
-    .panel.watchmode .expandbtn{display:none}
+    /* 刷课/任务跟进没有单题解析，隐藏入口 */
+    .panel.watchmode .expandbtn,.panel.taskmode .expandbtn{display:none}
     .watchview{display:flex;flex-direction:column;gap:8px;flex:1.6 0 auto;min-height:min-content}
     .watchview>*{flex:none}
     .watchview .courselist{flex:1 1 140px;min-height:80px}
@@ -104,15 +104,23 @@
     .watchline.warn{color:#DC2626}
     .watchview .watchbtn{flex:none;width:100%;height:36px}
     .taskview .taskbtn{flex:none;width:100%;height:36px;min-height:36px;max-height:36px}
+    /* 任务设置区不占多余高度：否则中间留一大片空白，把下面的题目列表顶得很低 */
+    .panel.taskmode .taskview{flex:none}
     .item .st.s-fail{color:#DC2626}
     .item .st.s-skip{color:#9CA3AF}
-    .taskmiss{font-size:11.5px;line-height:1.7;color:#B91C1C;max-height:130px;overflow:auto;overflow-wrap:anywhere}
+    .taskmiss{flex:none;display:flex;flex-direction:column;gap:2px;font-size:11px;line-height:1.5;color:#B91C1C;max-height:88px;overflow:auto}
+    .taskmiss:empty{display:none}
+    .taskmiss .mrow{display:flex;gap:6px;align-items:baseline;min-width:0}
+    .taskmiss .mtag{flex:none;max-width:52%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:500;color:#991B1B}
+    .taskmiss .mwhy{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#B91C1C}
+    .taskmiss .merr{color:#7F1D1D}
     .taskmiss:empty{display:none}
     .panel.taskmode .homework-only:not(.list){display:none}
     .panel.taskmode .apitoggle,.panel.taskmode .apisec{display:none}
     .taskopts{gap:10px;flex-wrap:wrap}
     .taskopts .tasknum{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:#374151}
     .taskopts .tasknum input{width:54px;height:26px;border:1px solid #CBD5E1;border-radius:6px;padding:0 6px;font-size:12px;color:#111827}
+    .taskopts .tasknum select{height:26px;border:1px solid #CBD5E1;border-radius:6px;padding:0 4px;font-size:12px;color:#111827;background:#fff}
     .taskopts .tasksave{height:26px;padding:0 12px;font-size:12px;border-radius:6px}
     .watchempty{margin:0;padding:16px 10px;text-align:center;color:#4B5563;line-height:1.7;border:1px dashed #C7D0DB;border-radius:8px}
     /* 课程清单占的是题目列表那一格（同样的高度），有课时替换掉它，
@@ -333,22 +341,22 @@
         </div>
         <div class="watchview taskview hidden">
           <div class="watchintro">
-            <div class="watchtitle"><h2 class="watchheading">任务跟进</h2><button type="button" class="lbtn plain taskrefresh">刷新</button><button type="button" class="lbtn plain taskretry">重试未完成</button></div>
+            <div class="watchtitle"><h2 class="watchheading">任务跟进</h2><button type="button" class="lbtn plain taskrefresh">刷新</button></div>
             <p class="watchcontext">逐个完成「进行中」的任务，一轮结束列出未完成项；签到需人工。</p>
           </div>
           <div class="watchrow taskopts">
-            <label class="muteopt" data-tip="开启后遇到抢答题：页面上有题就先填答案再点「抢」，没题直接抢。签到始终留给人工"><input class="taskgrab" type="checkbox">抢答题</label>
+            <label class="tasknum" data-tip="抢答题怎么处理：不处理 / 只抢不答 / 只答填空 / 只答非填空 / 全答（先填答案再点「抢」）。签到始终留给人工">
+              抢答题<span class="taskgrabslot dd" style="width:108px"></span>
+            </label>
             <label class="tasknum" data-tip="到点自动停止托管，0 = 只跑一轮">接管<input class="taskend" type="number" min="0" max="600" step="5">分钟</label>
-            <label class="tasknum" data-tip="每隔几分钟重新识别一次任务">每<input class="taskmin" type="number" min="1" max="30" step="1">分钟刷新</label>
             <button type="button" class="lbtn tasksave">保存</button>
           </div>
           <div class="watchline taskline" role="status" aria-live="polite">准备就绪</div>
-          <div class="taskmiss"></div>
           <button class="act taskbtn" data-tip="按设置的间隔自动刷新任务列表，有新任务继续处理">开始跟进</button>
         </div>
         <div class="summary homework-only" role="status" aria-live="polite"><span class="smsg">正在读取页面题目…</span><span class="shint hidden">列表可滚动</span></div>
         <div class="list homework-only"></div>
-        <div class="logwrap"><div class="loghd">日志</div><div class="log"></div></div>
+        <div class="logwrap"><div class="loghd">日志</div><div class="taskmiss"></div><div class="log"></div></div>
       </section>
       <dialog class="mbox guessmodal" aria-labelledby="hw-guess-title">
         <b id="hw-guess-title">本轮包含猜选题</b>
@@ -370,8 +378,8 @@
       guessmodal: $('.guessmodal'), guessbody: $('.guessbody'),
       detect: $('.detect'), start: $('.start'), stop: $('.stop'),
       watch: $('.watchbtn'), watchmute: $('.watchmute'), watchline: $('.watchline'), courselist: $('.courselist'), courserefresh: $('.courserefresh'),
-      taskview: $('.taskview'), taskline: $('.taskline'), taskmiss: $('.taskmiss'), taskbtn: $('.taskbtn'), taskretry: $('.taskretry'), taskrefresh: $('.taskrefresh'),
-      taskgrab: $('.taskgrab'), taskmin: $('.taskmin'), taskend: $('.taskend'), tasksave: $('.tasksave'),
+      taskview: $('.taskview'), taskline: $('.taskline'), taskmiss: $('.taskmiss'), taskbtn: $('.taskbtn'), taskrefresh: $('.taskrefresh'),
+      taskgrabmode: $('.taskgrabslot'), taskend: $('.taskend'), tasksave: $('.tasksave'),
       watchqueue: $('.watchqueue'), wqnow: $('.wqnow'), wqrest: $('.wqrest'), wqtime: $('.wqtime'),
       moderow: $('.moderow'), watchview: $('.watchview'), watchheading: $('.watchheading'), watchcontext: $('.watchcontext'), watchmeta: $('.watchmeta'), watchempty: $('.watchempty'),
       watchprogress: $('.watchprogress'), wpvalue: $('.wpvalue'), wptrack: $('.wptrack'), wpfill: $('.wpfill'),
@@ -383,7 +391,7 @@
     let bridgeProvider = 'doubao';
     els.mode = HW.Dropdown.create({
       into: $('.modeslot'),
-      items: [{ id: 'homework', label: '解题（API）' }, { id: 'watch', label: '刷课（API）' }, { id: 'task', label: '任务跟进（预览）' }, { id: 'bridge', label: '免费模式' }],
+      items: [{ id: 'homework', label: '解题（API）' }, { id: 'watch', label: '刷课（API）' }, { id: 'task', label: '任务跟进' }, { id: 'bridge', label: '免费模式' }],
       value: 'homework',
       onChange: async (panelMode) => {
         const nextEngine = panelMode === 'bridge' ? 'bridge' : 'api';
@@ -416,6 +424,15 @@
     const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
     async function refreshTaskUI() {
       if (!els.taskline) return;
+      /* 任务列表只属于课程任务页；在别的页面（如登录页）不把旧记录画出来 */
+      const here = isTaskPage() || /mooc2-ans|mobilelearn/.test(location.host);
+      if (!here) {
+        els.taskline.textContent = '当前页面没有任务列表（请到课程「任务」页查看）';
+        els.taskmiss.textContent = '';
+        els.taskbtn.textContent = '开始跟进';
+        els.list?.replaceChildren();
+        return;
+      }
       const st = (await chrome.storage.local.get(TASK_KEY))[TASK_KEY] || null;
       if (!st) {
         els.taskline.textContent = '准备就绪';
@@ -428,8 +445,30 @@
       const round = st.report ? ' · 第 ' + st.round + ' 轮完成 ' + st.report.done : '';
       els.taskline.textContent = st.active ? ('托管中' + (left ? ' · 剩 ' + left + ' 分钟' : '') + round) : ('已停止' + round);
       els.taskbtn.textContent = st.active ? '停止托管' : '开始跟进';
-      const err = (await chrome.storage.local.get('hwTaskLastError')).hwTaskLastError || '';
-      els.taskmiss.textContent = err ? '最后错误：' + err : '';
+      const { hwTaskLastError: err0 = '', hwTaskPause: pause } = await chrome.storage.local.get(['hwTaskLastError', 'hwTaskPause']);
+      if (pause) els.taskline.textContent = '等你检查：' + pause.stage + '（到任务页点「继续」）';
+      const err = err0;
+      /* 每轮结束的未完成清单：一行一题（类型+截短标题 / 原因），扫一眼就知道差哪几题 */
+      const miss = st.report?.miss || [];
+      if (els.taskmiss) {
+        const frag = document.createDocumentFragment();
+        for (const m of miss) {
+          if (typeof m === 'string') { const d = document.createElement('div'); d.className = 'mrow'; d.textContent = m; frag.appendChild(d); continue; }
+          const row = document.createElement('div');
+          row.className = 'mrow';
+          const tag = document.createElement('span');
+          tag.className = 'mtag';
+          tag.textContent = m.tag;
+          const why = document.createElement('span');
+          why.className = 'mwhy';
+          why.textContent = m.why;
+          row.append(tag, why);
+          row.title = m.tag + ' —— ' + m.why;
+          frag.appendChild(row);
+        }
+        if (err) { const d = document.createElement('div'); d.className = 'mrow merr'; d.textContent = '最后错误：' + err; frag.appendChild(d); }
+        els.taskmiss.replaceChildren(frag);
+      }
       /* 任务列表按解题模式那种行展示：类型标签 + 标题 + 状态；原因放行上 title */
       if (els.list) {
         const NAME = { 2: '签到', 4: '抢答', 5: '讨论', 42: '练习', 43: '投票', 14: '问卷' };
@@ -453,24 +492,33 @@
       }
     }
 
-    /* 任务设置直接放面板里：抢答开关、刷新间隔、托管时长 */
+    /* 任务设置直接放面板里：抢答策略、托管时长、提交前检查。
+       抢答用自绘下拉（原生 select 的展开层是系统样式，改不了）。 */
+    els.taskgrabmode = HW.Dropdown.create({
+      into: $('.taskgrabslot'),
+      items: [
+        { id: 'off', label: '不处理' }, { id: 'grab', label: '只抢不答' },
+        { id: 'blank', label: '只答填空（默认）' }, { id: 'text', label: '只答非填空' },
+        { id: 'all', label: '全答' },
+      ],
+      value: 'blank',
+    });
     (async () => {
       const cfg = (await chrome.storage.local.get('config')).config || {};
-      if (els.taskgrab) els.taskgrab.checked = cfg.taskGrab === true;
-      if (els.taskmin) els.taskmin.value = cfg.taskHostMin ?? 2;
+      if (els.taskgrabmode) els.taskgrabmode.value = cfg.taskGrabMode || 'blank';
       if (els.taskend) els.taskend.value = cfg.taskHostEnd ?? 45;
     })();
     const saveTaskCfg = async () => {
+      /* 「提交前检查」是本地调试用的，正式版不露出控件，也不在这里写它的值 */
       const r = await send('SET_CONFIG', {
-        taskGrab: !!els.taskgrab?.checked,
-        taskHostMin: Math.min(30, Math.max(1, Number(els.taskmin?.value) || 2)),
+        taskGrabMode: els.taskgrabmode?.value || 'blank',
         taskHostEnd: Math.min(600, Math.max(0, Number(els.taskend?.value) || 0)),
       });
       if (!r?.ok) log('任务设置保存失败：' + (r?.error || '请重试'));
     };
     els.taskrefresh?.addEventListener('click', async () => {
       const r = await send('HW_TASK_SCAN');
-      log(r?.ok ? '已重新识别：' + r.count + ' 个进行中任务' : '刷新失败：' + (r?.error || '请刷新页面后重试'));
+      log(r?.ok ? (r.count ? '已重新识别：' + r.count + ' 个进行中任务' : '当前页面没有进行中的任务（请确认已进入任务列表页）') : '刷新失败：' + (r?.error || '请刷新页面后重试'));
       refreshTaskUI();
     });
     /* 单击：只做这一题；右键：从这题开始依次做 */
@@ -502,39 +550,26 @@
     }
     els.tasksave?.addEventListener('click', async () => {
       await saveTaskCfg();
-      log('任务设置已保存：接管 ' + (Number(els.taskend?.value) || 0) + ' 分钟，每 ' + (Number(els.taskmin?.value) || 2) + ' 分钟刷新');
+      log('任务设置已保存：接管 ' + (Number(els.taskend?.value) || 0) + ' 分钟');
     });
     const isTaskPage = () => /\/page\/active\/stuActiveList/.test(location.href);
-    chrome.storage.onChanged?.addListener((ch, area) => { if (area === 'local' && ch[TASK_KEY] && els.mode.value === 'task') refreshTaskUI(); });
+    chrome.storage.onChanged?.addListener((ch, area) => { if (area === 'local' && (ch[TASK_KEY] || ch.hwTaskPause) && els.mode.value === 'task') refreshTaskUI(); });
     els.taskbtn?.addEventListener('click', async () => {
       const st = (await chrome.storage.local.get(TASK_KEY))[TASK_KEY];
       if (st?.active) { st.active = false; await chrome.storage.local.set({ [TASK_KEY]: st }); refreshTaskUI(); return; }
-      /* 保留已有进度：直接重建会把讨论等「已完成」的记录清掉，导致重复提交 */
+      /* 已完成（done）的保留，避免讨论等重复提交；跳过/失败的清掉，重新点「开始跟进」就是重试它们 */
       const cfg = (await chrome.storage.local.get('config')).config || {};
       const end = Math.max(0, Number(cfg.taskHostEnd) || 0);
       const prev = (await chrome.storage.local.get(TASK_KEY))[TASK_KEY] || {};
+      const kept = Object.fromEntries(Object.entries(prev.permanent || {}).filter(([, r]) => r?.status === 'done'));
       await chrome.storage.local.set({ [TASK_KEY]: {
         ...prev, active: true,
         startedAt: prev.startedAt || Date.now(),
         endAt: end > 0 ? Date.now() + end * 60000 : 0,
         listUrl: location.href,
-        queue: prev.queue || [], permanent: prev.permanent || {}, round: prev.round || 0,
+        queue: prev.queue || [], permanent: kept, round: prev.round || 0,
         report: prev.report || null, onlyId: undefined,
       } });
-      refreshTaskUI();
-      if (isTaskPage()) location.reload(); else openTaskFollow();
-    });
-    els.taskretry?.addEventListener('click', async () => {
-      const st = (await chrome.storage.local.get(TASK_KEY))[TASK_KEY];
-      if (!st) return;
-      for (const [id, r] of Object.entries(st.permanent || {})) if (r.status !== 'done') delete st.permanent[id];
-      st.active = true;
-      if (!st.endAt) {
-        const cfg = (await chrome.storage.local.get('config')).config || {};
-        const end = Math.max(0, Number(cfg.taskHostEnd) || 0);
-        st.endAt = end > 0 ? Date.now() + end * 60000 : 0;
-      }
-      await chrome.storage.local.set({ [TASK_KEY]: st });
       refreshTaskUI();
       if (isTaskPage()) location.reload(); else openTaskFollow();
     });
@@ -767,6 +802,7 @@
     /* 单题重问的待确认答案：新答案与页面已填不同时先只提示，再点一次重问才覆盖。 */
     const rewritePending = new WeakMap();
     let rewriteConfirm = true; // 设置页「重问时先确认」；关掉后重问直接覆盖
+    let ignoreIncomplete = false; // 设置页「信息不全也照写」
     let detectionSnapshot = null;
     /* 上一次「页面读取」失败的真实原因：刷课日志只转发一句「没识别成功」，
        真正的原因（字体还原不了／题目结构不认识）会丢在面板摘要里，
@@ -1733,7 +1769,7 @@
         }
         /* 题干信息不全（指课本页码、课堂内容、单元词汇等）：不当作可答题，直接交给人工 */
         const blockedItems = [];
-        const usable = items.filter((it) => {
+        const usable = ignoreIncomplete ? items : items.filter((it) => {
           const why = HW.AIDetection?.incomplete?.(it.stem);
           if (!why) return true;
           blockedItems.push({ type: 'unknown', stem: it.stem, containerId: it.containerId,
@@ -1978,6 +2014,7 @@
       try {
         const cfg = (await send('GET_CONFIG'))?.config || {};
         rewriteConfirm = cfg.rewriteConfirm !== false;
+      ignoreIncomplete = cfg.ignoreIncomplete === true;
         if (!isCurrent()) return false;
         if (cfg.engine === 'api' && !cfg.api?.apiKey) {
           els.panel.classList.remove('hidden');

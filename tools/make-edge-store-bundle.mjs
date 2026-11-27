@@ -55,8 +55,8 @@ try {
     '  autoUpdate: true, // 后台定时检查，空闲时自动装新版（刷课中不打断）；设置页可关\n',
     '', 'updater configuration');
   sw = replaceOnce(sw,
-    "['app', 'mem', 'watch', 'diag', 'upd'].includes(payload.section)",
-    "['app', 'mem', 'watch', 'diag'].includes(payload.section)", 'updater settings route');
+    "['app', 'task', 'mem', 'watch', 'diag', 'upd'].includes(payload.section)",
+    "['app', 'task', 'mem', 'watch', 'diag'].includes(payload.section)", 'updater settings route');
   sw = removeBetween(sw, '/* —— 更新检查：', 'async function askEngine(', 'service worker update checker');
   sw = removeBetween(sw, 'const UPDATE_HOST =', 'function cacheKeyOf(', 'native updater');
   sw = replaceOnce(sw,
@@ -82,11 +82,9 @@ try {
   write('background/engines/engine.js', engine);
 
   let html = read('settings.html');
-  html = replaceOnce(html,
-    '    <button type="button" data-sec="upd" aria-controls="sec-upd">检测更新</button>\n',
-    '', 'settings update navigation');
-  html = removeBetween(html, '      <section id="sec-upd"', '      </section>', 'settings updater section');
-  html = replaceOnce(html, '      </section>\n    </div>\n  </main>', '    </div>\n  </main>', 'settings updater section closing');
+  /* 更新那一页用注释标记包着：商店版整块删掉（记忆、诊断在「其他」页不受影响） */
+  html = removeBetween(html, '      <!-- hw-upd-start -->', '      <!-- hw-upd-end -->', 'settings updater section');
+  html = replaceOnce(html, '    <button type="button" data-sec="upd" aria-controls="sec-upd">更新</button>\n', '', 'settings update navigation');
   html = html.replace(/^\s*\.confirm p#updGuidePath\{[^\n]*\}\r?\n/gm, '\n');
   html = html.replace(/^\s*\.update-progress[^\n]*\r?\n/gm, '\n');
   write('settings.html', html);
@@ -95,11 +93,7 @@ try {
   settings = replaceOnce(settings, "import { isUpdaterHostReady } from './tools/updater-setup-core.mjs';\n", '', 'settings updater import');
   settings = replaceOnce(settings,
     '/* 工具设置页（settings.html）：侧边栏收纳 应用设置 / 记忆 / 刷课 / 诊断 / 检测更新。',
-    '/* 工具设置页（settings.html）：侧边栏收纳记忆与诊断。', 'settings page description');
-  settings = replaceOnce(settings,
-    "  const secs = { app: $('#sec-app'), mem: $('#sec-mem'), watch: $('#sec-watch'), diag: $('#sec-diag'), notes: $('#sec-notes'), upd: $('#sec-upd') };\n  let onSection = () => {};",
-    "  const secs = { app: $('#sec-app'), mem: $('#sec-mem'), watch: $('#sec-watch'), diag: $('#sec-diag'), notes: $('#sec-notes') };", 'settings navigation state');
-  settings = replaceOnce(settings, '    onSection(key);\n', '', 'settings update section callback');
+    '/* 工具设置页（settings.html）：侧边栏收纳答题 / 刷课与任务 / 其他。', 'settings page description');
   const updaterStart = settings.indexOf('  /* 检测更新：');
   const finalClose = settings.lastIndexOf('\n})();');
   if (updaterStart < 0 || finalClose < updaterStart) throw new Error('无法定位设置页更新代码');

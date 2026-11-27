@@ -186,7 +186,8 @@ $('clearKey').addEventListener('click', () => changeKey('SET_CONFIG', { api: { a
 $('appForm').addEventListener('submit', async event => {
   event.preventDefault();
   const api = apiFields();
-  const bridge = { provider: $('bridgeProvider').value, delayMin: +$('delayMin').value, delayMax: +$('delayMax').value, newChat: false, viewMode: $('bridgeViewMode').value };
+  /* 界面上填秒，存配置时换成毫秒（后台按毫秒计时） */
+  const bridge = { provider: $('bridgeProvider').value, delayMin: Math.round((+$('delayMin').value || 3) * 1000), delayMax: Math.round((+$('delayMax').value || 8) * 1000), newChat: false, viewMode: $('bridgeViewMode').value };
   if ($('engine').value === 'bridge' && bridge.delayMax < bridge.delayMin) {
     out('msg', '间隔上限不能小于下限，请调整后再保存', 'err'); $('delayMax').focus(); return;
   }
@@ -197,9 +198,7 @@ $('appForm').addEventListener('submit', async event => {
   if ($('engine').value === 'api' && api.baseURL && !(await requestAPIHostPermission(api.baseURL, 'msg'))) return;
   $('appFields').disabled = true;
   out('msg', '正在保存设置…');
-  const payload = { engine: $('engine').value, subjMode: $('subjMode').value, rewriteConfirm: $('rewriteConfirm').checked, taskGrab: $('taskGrab').checked,
-    taskHostMin: Math.min(30, Math.max(1, Number($('taskHostMin').value) || 2)),
-    taskHostEnd: Math.min(600, Math.max(0, Number($('taskHostEnd').value) || 0)), api, bridge };
+  const payload = { engine: $('engine').value, subjMode: $('subjMode').value, rewriteConfirm: $('rewriteConfirm').checked, api, bridge };
   const result = await send('SET_CONFIG', payload);
   $('appFields').disabled = false;
   if (result?.ok) {
@@ -219,18 +218,33 @@ $('test').addEventListener('click', async () => {
   out('testMsg', result?.ok ? '连接成功：' + result.reply : '连接失败：' + (result?.error || '请重试'), result?.ok ? 'ok' : 'err');
 });
 
+/* 任务跟进是独立分区，用自己的表单和保存按钮：改抢答策略不必连答题设置一起重存。
+   抢答下拉由 settings-controls.js 统一增强成自绘下拉，这里照原生 select 读写即可。 */
+if ($('taskForm')) {
+  $('taskForm').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    $('taskFields').disabled = true;
+    const r = await send('SET_CONFIG', {
+      taskHostMin: Math.min(30, Math.max(1, Number($('taskHostMin').value) || 1)),
+      ignoreIncomplete: $('ignoreIncomplete')?.checked === true,
+    });
+    $('taskFields').disabled = false;
+    out('taskMsg', r?.ok ? '任务设置已保存' : '保存失败：' + (r?.error || '请重试'), r?.ok ? 'ok' : 'err');
+  });
+}
+
 (async () => {
   if (!(await refreshKeys())) { out('msg', '设置读取失败，请刷新页面后重试', 'err'); return; }
   $('engine').value = config.engine || 'api';
   $('subjMode').value = config.subjMode || 'ask';
   $('rewriteConfirm').checked = config.rewriteConfirm !== false;
-  $('taskGrab').checked = config.taskGrab === true;
-  $('taskHostMin').value = config.taskHostMin ?? 2;
-  $('taskHostEnd').value = config.taskHostEnd ?? 45;
+  if ($('ignoreIncomplete')) $('ignoreIncomplete').checked = config.ignoreIncomplete === true;
+  if ($('taskHostMin')) $('taskHostMin').value = config.taskHostMin ?? 1;
+  if ($('taskFields')) $('taskFields').disabled = false;
   showAPI(config.api || {});
   $('bridgeProvider').value = config.bridge?.provider === 'deepseek' ? 'deepseek' : 'doubao';
-  $('delayMin').value = config.bridge?.delayMin ?? 3000;
-  $('delayMax').value = config.bridge?.delayMax ?? 8000;
+  $('delayMin').value = (config.bridge?.delayMin ?? 3000) / 1000;
+  $('delayMax').value = (config.bridge?.delayMax ?? 8000) / 1000;
   $('bridgeViewMode').value = config.bridge?.viewMode === 'window' ? 'window' : 'split';
   showEngine();
   $('appFields').disabled = false;

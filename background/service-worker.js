@@ -21,8 +21,10 @@ const DEFAULT_CONFIG = {
   panelMode: 'homework', // API 面板：写题 / 刷课
   diagnosticsEnabled: false, // 用户打开诊断记录开关后才采集和写入新异常
   rewriteConfirm: true, // 单题重问时新答案与页面已填不同，先提示再点一次才覆盖
-  taskGrab: false, // 任务跟进遇到抢答题时是否自动处理（默认关，签到始终留给人工）
-  taskHostMin: 2, // 任务托管刷新间隔（分钟）
+  taskGrab: false, // 旧开关，保留兼容
+  taskGrabMode: 'off', // 抢答题：off 不处理 | grab 只抢 | blank 只答填空 | text 只答非填空 | all 全答
+  ignoreIncomplete: false, // 忽略「题干信息不全」检查：所有题都写（抢答题除外）
+  taskHostMin: 1, // 任务托管刷新间隔（分钟），只在托管中生效
   taskHostEnd: 45, // 任务托管总时长（分钟，0 = 只跑一轮）
 };
 
@@ -314,11 +316,11 @@ chrome.notifications?.onClicked.addListener(async id => {
    自动检查只发生在设置页「检测更新」分区；面板用 cacheOnly 只读上次结果、不联网（只提示功能更新）；
    失败静默返回 ok:false；force=true 绕过缓存（设置页「立即检查」）；任何情况下都不自动安装、不阻断使用 */
 const UPDATE_SOURCES = [
-  'https://api.github.com/repos/54-39/auto-homework-engine/contents/manifest.json?ref=master',
-  'https://cdn.jsdelivr.net/gh/54-39/auto-homework-engine@master/manifest.json',
-  'https://raw.githubusercontent.com/54-39/auto-homework-engine/master/manifest.json',
+  'https://api.github.com/repos/aionlumen/auto-homework-engine/contents/manifest.json?ref=master',
+  'https://cdn.jsdelivr.net/gh/aionlumen/auto-homework-engine@master/manifest.json',
+  'https://raw.githubusercontent.com/aionlumen/auto-homework-engine/master/manifest.json',
 ];
-const UPDATE_PAGE = 'https://github.com/54-39/auto-homework-engine';
+const UPDATE_PAGE = 'https://github.com/aionlumen/auto-homework-engine';
 const UPDATE_TTL = 3600e3;
 function updResult(current, latest, cached) {
   const hasUpdate = compareVersions(latest, current) > 0;
@@ -811,25 +813,48 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       } else if (type === 'HW_TASK_SCAN') {
         /* 就地重新识别：扫当前标签所有框架（任务列表在 mobilelearn 的 iframe 里） */
         try {
-          const tabs = await chrome.tabs.query({ active: true, lastFocusedWindow: true });
-          const tab = tabs[0];
+          /* 扫“发这条消息的页面”，而不是当前活跃标签：多窗口/多标签时活跃页可能不是你在看的那页 */
+          const tab = sender.tab;
           if (!tab?.id) return sendResponse({ ok: false, error: '找不到当前标签页' });
           const frames = await chrome.scripting.executeScript({
             target: { tabId: tab.id, allFrames: true },
-            func: () => [...document.querySelectorAll('.bottomList li')]
-              .filter((li) => li.getAttribute('activestatus') === '1')
-              .map((li) => ({
-                id: li.getAttribute('activeid'),
-                type: li.getAttribute('activetype'),
-                title: (li.querySelector('.right-content p')?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60),
-              })),
+            func: () => ({
+              url: location.href,
+              tasks: [...document.querySelectorAll('.bottomList li')]
+                .filter((li) => li.getAttribute('activestatus') === '1')
+                .map((li) => ({
+                  id: li.getAttribute('activeid'),
+                  type: li.getAttribute('activetype'),
+                  title: (li.querySelector('.right-content p')?.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 60),
+                })),
+            }),
           });
           const seen = new Set();
           const tasks = [];
-          for (const f of frames) for (const t of (f.result || [])) if (t.id && !seen.has(t.id)) { seen.add(t.id); tasks.push(t); }
+          let ident = '';
+          for (const f of frames) {
+            const r = f.result || {};
+            for (const t of (r.tasks || [])) if (t.id && !seen.has(t.id)) { seen.add(t.id); tasks.push(t); }
+            /* 任务列表所在的框架 URL 里带 cpi，用它认账号 */
+            try {
+              const u = new URL(r.url || '');
+              if (/\/page\/active\/stuActiveList/.test(u.pathname) && u.searchParams.get('cpi')) {
+                ident = ['v2', u.searchParams.get('courseid') || u.searchParams.get('courseId'), u.searchParams.get('clazzid') || u.searchParams.get('classId'), u.searchParams.get('cpi')].join('|');
+              }
+            } catch { /* 解析不了就跳过 */ }
+          }
           const stored = await chrome.storage.local.get('hwTaskState');
           const st = stored.hwTaskState || { active: false, round: 0, permanent: {} };
-          if (tasks.length) st.queue = tasks;
+          /* 换课程/换账号：任务 id 所有学生共用，靠 cpi 认人；没 identity 的旧记录证明不了归属，清一次 */
+          const hasOld = Object.keys(st.permanent || {}).length > 0;
+          if (ident && hasOld && (!st.identity || st.identity !== ident)) {
+            st.permanent = {};
+            st.round = 0;
+            st.report = null;
+          }
+          if (ident) st.identity = ident;
+          /* 当前页确实没有任务（或不在任务页）就清空列表，避免显示上一页的旧数据；托管中保留 */
+          st.queue = st.active ? (tasks.length ? tasks : st.queue || []) : tasks;
           await chrome.storage.local.set({ hwTaskState: st });
           sendResponse({ ok: true, count: tasks.length });
         } catch (e) {
@@ -877,7 +902,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         sendResponse(await confirmUpdatePage(payload.transactionId, sender));
       } else if (type === 'OPEN_SETTINGS') {
         // 面板是 content script，没有 chrome.tabs 权限，由后台代开设置页
-        const section = ['app', 'mem', 'watch', 'diag', 'upd'].includes(payload.section) ? payload.section : 'app';
+        const section = ['app', 'task', 'mem', 'watch', 'diag', 'upd'].includes(payload.section) ? payload.section : 'app';
         await openSettings(section);
         sendResponse({ ok: true });
       } else if (type === 'HW_START') {

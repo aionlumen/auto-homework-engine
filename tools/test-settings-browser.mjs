@@ -127,13 +127,13 @@ async function checks() {
     ok(note.isConnected, '展开的说明被移开鼠标收起');
     help.click(); ok(!document.querySelector('.hw-note'), '再次点击未收起说明');
     const never = $('memNever'), before = never.checked;
-    const memHelp = document.querySelector('#sec-mem .help');
+    const memHelp = document.querySelector('#sec-other .help');
     memHelp.click(); ok(never.checked === before, '点问号误触了复选框');
     memHelp.click(); ok(!document.querySelector('.hw-note'), '记忆分区说明未收起');
     select('engine', 'api');
   });
   await check('默认进入应用设置，所有已保存Key仅显示尾号', () => {
-    ok(location.hash === '#app' && !$('sec-app').hidden && $('sec-mem').hidden);
+    ok(location.hash === '#app' && !$('sec-app').hidden && $('sec-other').hidden);
     ok($('savedKeys').children.length === 2 && $('apiKey').value === '');
     ok($('keyStatus').textContent.includes('3eb1') && !document.body.innerText.includes('fixture-old-3eb1'));
   });
@@ -146,7 +146,7 @@ async function checks() {
     ok(testConfig.bridge.viewMode==='split');select('engine','api');
   });
   await check('诊断展示跳过任务的课程、章节、处理结果、堆栈和上下文', async () => {
-    document.querySelector('[data-sec="diag"]').click();await wait(30);
+    document.querySelector('[data-sec="other"]').click();await wait(30);
     const text=$('issueList').textContent;
     for(const value of ['课程甲','第一节','第二页签','跳过并继续','Error: 测试失败','测试上下文','已附 3 个','1 个无法读取','已截断']) ok(text.includes(value),value);
     document.querySelector('[data-sec="app"]').click();await wait(30);
@@ -249,14 +249,14 @@ try {
   await pause(100);
   const noteShot = await call('Page.captureScreenshot', { format: 'png' });
   fs.writeFileSync(path.join(output, 'settings-note-open-1280.png'), Buffer.from(noteShot.data, 'base64'));
-  await evaluate(`(()=>{document.getElementById('bridgeProvider').closest('.app-field').querySelector('.help').click();document.querySelector('[data-sec="diag"]').click();document.querySelector('#diagFeedbackHeading .help').click();window.scrollTo(0,0);})()`);
+  await evaluate(`(()=>{document.getElementById('bridgeProvider').closest('.app-field').querySelector('.help').click();document.querySelector('[data-sec="other"]').click();document.querySelector('#diagFeedbackHeading .help').click();window.scrollTo(0,0);})()`);
   await pause(100);
   const diagNoteShot = await call('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
   fs.writeFileSync(path.join(output, 'settings-note-diag-1280.png'), Buffer.from(diagNoteShot.data, 'base64'));
   await evaluate(`(()=>{document.querySelector('#diagFeedbackHeading .help').click();document.querySelector('[data-sec="app"]').click();})()`);
   for (const width of [1280, 420]) {
     await call('Emulation.setDeviceMetricsOverride', { width, height:900, deviceScaleFactor:1, mobile:false });
-    await evaluate(`testConfig.watchSections=0;document.querySelector('[data-sec="watch"]').click();document.getElementById('watchSections').value='0';document.getElementById('watchSections-trigger').scrollIntoView({block:'center'})`);
+    await evaluate(`testConfig.watchSections=0;document.querySelector('[data-sec="course"]').click();document.getElementById('watchSections').value='0';document.getElementById('watchSections-trigger').scrollIntoView({block:'center'})`);
     await pause(100);
     const triggerPoint = await evaluate(`(()=>{const r=document.getElementById('watchSections-trigger').getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2};})()`);
     await call('Input.dispatchMouseEvent', { type:'mousePressed', ...triggerPoint, button:'left', clickCount:1 });
@@ -299,7 +299,7 @@ try {
   await call('Emulation.setDeviceMetricsOverride', { width:420, height:900, deviceScaleFactor:1, mobile:false });
   for (const id of ['engine', 'subjMode', 'provider', 'watchSections', 'bridgeViewMode']) {
     await evaluate(`(()=>{const e=document.getElementById('engine');e.value=${JSON.stringify(id === 'bridgeViewMode' ? 'bridge' : 'api')};e.dispatchEvent(new Event('change'));})()`);
-    await evaluate(`(()=>{document.querySelector('[data-sec="${id === 'watchSections' ? 'watch' : 'app'}"]').click();document.getElementById('apiDetails').open=${id === 'provider'};document.getElementById('${id}-trigger').scrollIntoView({block:'center'});})()`);
+    await evaluate(`(()=>{document.querySelector('[data-sec="${id === 'watchSections' ? 'course' : 'app'}"]').click();document.getElementById('apiDetails').open=${id === 'provider'};document.getElementById('${id}-trigger').scrollIntoView({block:'center'});})()`);
     const point = await evaluate(`(()=>{const r=document.getElementById('${id}-trigger').getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2};})()`);
     await call('Input.dispatchMouseEvent', { type:'mouseMoved', ...point }); await pause(180);
     const hover = await evaluate(`(()=>{const s=getComputedStyle(document.getElementById('${id}-trigger'));return{background:s.backgroundColor,color:s.color};})()`);
@@ -323,7 +323,7 @@ try {
   for(const r of results)console.log(r.ok?'PASS':'FAIL',r.name,r.error||'');
   for(const width of [1280,420,320]) {
     await call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:false});
-    await evaluate(`document.querySelector('[data-sec="diag"]').click()`);await pause(100);
+    await evaluate(`document.querySelector('[data-sec="other"]').click()`);await pause(100);
     await evaluate(`(()=>{document.querySelector('.issue-history').open=true;document.querySelector('#issueList details').open=true;window.scrollTo(0,0);})()`);await pause(30);
     assert.ok(await evaluate('document.querySelector("#issueList details").open'),'诊断详情未展开');
     const diag = await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:true});fs.writeFileSync(path.join(output,`settings-diag-${width}.png`),Buffer.from(diag.data,'base64'));

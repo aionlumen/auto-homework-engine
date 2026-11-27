@@ -42,16 +42,29 @@ import './options/options.js';
 
   /* 侧边栏：切换分区，并把当前分区同步到 URL hash（刷新、前进后退都停在原分区） */
   const navBtns = [...document.querySelectorAll('.side button')];
-  const secs = { app: $('#sec-app'), mem: $('#sec-mem'), watch: $('#sec-watch'), diag: $('#sec-diag'), notes: $('#sec-notes'), upd: $('#sec-upd') };
+  /* 侧栏四页：答题 / 刷课与任务 / 更新（含更新内容）/ 其他（记忆、诊断） */
+  const secs = { app: $('#sec-app'), course: $('#sec-course'), upd: $('#sec-upd'), other: $('#sec-other') };
+  /* 旧链接落到合并后的分区 */
+  const SEC_ALIAS = { watch: 'course', task: 'course', notes: 'upd', mem: 'other', diag: 'other' };
   let onSection = () => {};
+  let enterUpdater = () => {};
   const goto = (id, push) => {
-    const key = secs[id] ? id : 'app';
+    const key = secs[id] ? id : (SEC_ALIAS[id] || 'app');
     navBtns.forEach((b) => b.setAttribute('aria-current', String(b.dataset.sec === key)));
     Object.entries(secs).forEach(([k, el]) => (el.hidden = k !== key));
     if (push) location.hash = key;
     else history.replaceState(null, '', '#' + key);
     onSection(key);
   };
+  /* 合并分区后，进哪一页就加载哪一页的数据。
+     放在这里赋值：loadWatchSections / loadIssues 都在后面，提前赋值会在首次 goto 时踩 TDZ。
+     赋值完重跑一次 goto，首屏直接落在 #course / #other 时也能把数据读出来。 */
+  onSection = (key) => {
+    if (key === 'course') loadWatchSections(); // 每次进来重读，别的页面改过也能对上
+    if (key === 'other') loadIssues();
+    enterUpdater(key);
+  };
+  goto(location.hash.slice(1), false);
   navBtns.forEach((b) => b.addEventListener('click', () => goto(b.dataset.sec, true)));
   window.addEventListener('hashchange', () => goto(location.hash.slice(1), false));
   goto(location.hash.slice(1), false);
@@ -237,7 +250,7 @@ import './options/options.js';
   });
   let issueRefreshTimer;
   chrome.storage.onChanged?.addListener((changes, area) => {
-    if (area === 'local' && Object.keys(changes).some(key => key.startsWith(ISSUE_PREFIX)) && !secs.diag.hidden && issueOffset === 0) {
+    if (area === 'local' && Object.keys(changes).some(key => key.startsWith(ISSUE_PREFIX)) && !secs.other.hidden && issueOffset === 0) {
       clearTimeout(issueRefreshTimer); issueRefreshTimer = setTimeout(loadIssues, 200);
     }
   });
@@ -581,17 +594,16 @@ import './options/options.js';
   });
   updRun.addEventListener('click', () => runUpdate());
   let autoChecked = false;
-  onSection = (key) => {
-    if (key === 'watch') loadWatchSections(); // 每次进来重读，别的页面改过也能对上
-    if (key === 'diag') loadIssues();
-    if (key === 'upd') {
-      if (!autoChecked) {
-        autoChecked = true;
-        check(false);
-      }
-      loadAutoUpdate();
-      checkSetupHost();
+  /* 更新那一块只在这一页里，做成可替换的钩子：商店版会把整段更新代码删掉，
+     这里留空函数，页面切到「其他」时照样能加载诊断记录。 */
+  enterUpdater = (key) => {
+    if (key !== 'upd') return;
+    if (!autoChecked) {
+      autoChecked = true;
+      check(false);
     }
+    loadAutoUpdate();
+    checkSetupHost();
   };
   /* 半自动更新开关：默认开；关掉后只在用户点「更新」时升级。 */
   const updAuto = $('#updAuto');
@@ -610,7 +622,7 @@ import './options/options.js';
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') refreshSetupHost();
   });
-  if (!secs.upd.hidden) onSection('upd'); // 直接以 #upd 打开时也要自动检查
+  if (!secs.upd.hidden) enterUpdater('upd'); // 直接打开这一页时也要自动检查
   updCurrent.textContent = 'v' + chrome.runtime.getManifest().version;
   const healthTransaction = new URLSearchParams(location.search).get('updateHealth');
   if (healthTransaction) {
