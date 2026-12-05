@@ -14,6 +14,7 @@ import path from 'node:path';
 import os from 'node:os';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
+import { formalSources, releaseFiles } from './release/formal-sources.mjs';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..');
@@ -22,56 +23,34 @@ const ARCH = process.arch === 'arm64' ? 'arm64' : 'x64';
 const BUNDLE_NAME = `node-${NODE_VERSION}-win-${ARCH}.zip`;
 const NODE_URL = `https://nodejs.org/download/release/${NODE_VERSION}/node-${NODE_VERSION}-win-${ARCH}.zip`;
 
-/* 不进包的东西：版本控制、本机运行时（Node 已经单独放压缩包了，别再塞一份 90MB）、
- * 安装器自己生成的产物、更新事务的中间状态。 */
-const SKIP_DIRS = new Set(['.git', '.native-runtime', 'dist', 'node_modules', 'design-preview']);
-const SKIP_FILES = new Set([
-  '.crinfo', '.update-state.json', '.update-files.json', 'hot-reload.json',
-  'tools/native-host.exe', 'package-lock.json',
-  'HANDOFF-course-watch.md', 'COURSE-RUN-REPORT.md',
-]);
-const SKIP_PREFIX = ['.native-host', '.update-runner-', '.update-stage', '.build-probe', '.il-probe'];
-
 const args = process.argv.slice(2);
 const outArg = args.includes('--out') ? args[args.indexOf('--out') + 1] : '';
 const withNode = !args.includes('--no-node');
+const formal = formalSources(ROOT);
 
 const manifest = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'));
 const version = manifest.version;
 const outPath = path.resolve(outArg || path.join(ROOT, 'dist', `作业助手-${version}-完整离线包.zip`));
-if (fs.existsSync(outPath)) fs.rmSync(outPath, { force: true });
 fs.mkdirSync(path.dirname(outPath), { recursive: true });
 
 const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'hw-offline-bundle-'));
 const stageRoot = path.join(stage, `作业助手-${version}`);
 
-function copyTree(from, to) {
-  fs.mkdirSync(to, { recursive: true });
-  for (const entry of fs.readdirSync(from, { withFileTypes: true })) {
-    if (entry.name.startsWith('.') && entry.name !== '.gitignore' && entry.name !== '.gitattributes') continue;
-    if (entry.name === '_locales' && from === path.join(ROOT, '_locales')) continue;
-    if (SKIP_PREFIX.some((prefix) => entry.name.startsWith(prefix))) continue;
-    const source = path.join(from, entry.name);
-    const target = path.join(to, entry.name);
-    if (entry.isDirectory()) {
-      if (SKIP_DIRS.has(entry.name)) continue;
-      copyTree(source, target);
-    } else if (!SKIP_FILES.has(entry.name) && !SKIP_FILES.has(path.relative(ROOT, source).split(path.sep).join('/')) &&
-        !/^HANDOFF|^TASK-.*\.md$|^REPORT-.*\.md$/.test(entry.name) && !entry.name.endsWith('.download-')) {
-      fs.copyFileSync(source, target);
-    }
-  }
-}
-
-function compress(sourceDir, zipPath, level = 'Optimal') {
-  execFileSync('powershell.exe', ['-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command',
-    `Compress-Archive -LiteralPath '${sourceDir.replace(/'/g, "''")}' -DestinationPath '${zipPath.replace(/'/g, "''")}' -CompressionLevel ${level} -Force`],
+const quote = value => `'${value.replace(/'/g, "''")}'`;
+function compress(sourceDir, zipPath) {
+  execFileSync('pwsh', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command',
+    `$ErrorActionPreference = 'Stop'; [IO.Compression.ZipFile]::CreateFromDirectory(${quote(sourceDir)}, ${quote(zipPath)}, 'Optimal', $true)`],
   { stdio: 'inherit' });
 }
 
 try {
   console.log('正在收集插件文件…');
-  copyTree(ROOT, stageRoot);
+  for (const file of releaseFiles(ROOT)) {
+    const target = path.join(stageRoot, file);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.copyFileSync(path.join(ROOT, file), target);
+  }
+  for (const [file, source] of formal) fs.writeFileSync(path.join(stageRoot, file), source, 'utf8');
 
   if (withNode) {
     const target = path.join(stageRoot, BUNDLE_NAME);
@@ -86,12 +65,12 @@ try {
         const nodeStage = path.join(stage, `node-${NODE_VERSION}-win-${ARCH}`);
         fs.mkdirSync(nodeStage, { recursive: true });
         fs.copyFileSync(localNode, path.join(nodeStage, 'node.exe'));
-        compress(nodeStage, target, 'Optimal');
+        compress(nodeStage, target);
         fs.rmSync(nodeStage, { recursive: true, force: true });
       } else {
         console.log('正在下载 Node.js ' + NODE_VERSION + '（' + ARCH + '，约 36 MB）…');
-        execFileSync('powershell.exe', ['-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command',
-          `$ProgressPreference='SilentlyContinue'; Invoke-WebRequest -Uri '${NODE_URL}' -OutFile '${target}' -UseBasicParsing`],
+        execFileSync('pwsh', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command',
+          `$ErrorActionPreference = 'Stop'; $ProgressPreference = 'SilentlyContinue'; Invoke-WebRequest -Uri ${quote(NODE_URL)} -OutFile ${quote(target)}`],
         { stdio: 'inherit' });
         fs.mkdirSync(path.dirname(cached), { recursive: true });
         fs.copyFileSync(target, cached);
@@ -103,7 +82,14 @@ try {
   }
 
   console.log('正在压缩整包…');
-  compress(stageRoot, outPath, 'Optimal');
+  const outputStage = fs.mkdtempSync(path.join(path.dirname(outPath), '.hw-bundle-'));
+  try {
+    const candidate = path.join(outputStage, 'bundle.zip');
+    compress(stageRoot, candidate);
+    fs.renameSync(candidate, outPath);
+  } finally {
+    fs.rmSync(outputStage, { recursive: true, force: true });
+  }
   const size = fs.statSync(outPath).size;
   console.log('\n完成：' + outPath);
   console.log('大小：' + (size / 1048576).toFixed(1) + ' MB');

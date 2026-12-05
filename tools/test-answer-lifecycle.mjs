@@ -13,7 +13,7 @@ const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 function fixture() {
   const messages = [], issues = [], delays = [];
   const context = vm.createContext({
-    run: null, Date, crypto: { randomUUID }, setTimeout: (fn, ms) => { delays.push(ms); return setTimeout(fn, ms); },
+    run: null, crypto: { randomUUID }, clearTimeout, setTimeout: (fn, ms) => { delays.push(ms); return setTimeout(fn, ms); },
     getConfig: async () => ({ engine: 'api' }), cacheKeyOf: async () => 'fixture',
     cached: async () => ({ answer: 'B', verified: true }), cacheSet: async () => {},
     askEngine: async () => { throw Error('fixture model failed'); },
@@ -40,6 +40,7 @@ for (const auto of [true, false]) {
   await f.context.startRun([{ type: 'choice' }, { type: 'choice' }], 7, 'https://mooc1.chaoxing.com/test', auto);
   await wait(30);
   assert.equal(f.answer().length, 1);
+  assert.deepEqual(f.delays, [30000], '等待填写时只需要一个超时定时器');
   assert.ok(!f.delays.includes(auto ? 100 : 300), '填写尚未回执就开始题间倒计时');
   await f.ack(f.answer()[0]);
   for (let i = 0; i < 50 && !f.delays.includes(auto ? 100 : 300); i++) await wait(10);
@@ -108,15 +109,14 @@ for (const decision of ['ask', 'rewrite']) {
   const f = fixture();
   await f.context.startRun([{ type: 'choice', _decision: 'ask' }], 7, 'https://mooc1.chaoxing.com/test');
   await wait(20);
-  f.context.run.cancelled = true;
+  f.context.cancelRun(f.context.run);
   await wait(100);
   assert.equal(f.done().length, 0);
   console.log('PASS 用户停止时结束回执等待，不报告完成');
 }
 {
   const f = fixture();
-  let clock = 0;
-  f.context.Date = { now: () => (clock += 31000) };
+  f.context.setTimeout = (fn, ms) => setTimeout(fn, ms === 30000 ? 0 : ms);
   await f.context.startRun([{ type: 'choice', _decision: 'ask' }], 7, 'https://mooc1.chaoxing.com/test');
   await wait(30);
   assert.equal(f.issues.length, 1);
@@ -189,6 +189,7 @@ for (const [type, candidate] of [['choice', null], ['multi', 'BD'], ['judge', nu
   assert.equal(f.answer()[0].payload.fallback,true);
   assert.match(f.answer()[0].payload.note,/请核对/);
   assert.equal(f.issues.length,0,'复核冲突不该当成异常暂停整轮');
+  await f.ack(f.answer()[0]);
   console.log('PASS 人工解题模式复核冲突时采用初答继续，标记待核对且不暂停');
 }
 {

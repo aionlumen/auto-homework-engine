@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import vm from 'node:vm';
+import { fileURLToPath } from 'node:url';
+import { formalSources, releaseFiles } from './release/formal-sources.mjs';
 const sw=fs.readFileSync(new URL('../background/service-worker.js',import.meta.url),'utf8');
 const panel=fs.readFileSync(new URL('../content/homework/panel.js',import.meta.url),'utf8');
 const flush=()=>new Promise(resolve=>setImmediate(resolve));
@@ -68,11 +70,12 @@ console.log('PASS 面板收起只由「开始」按钮触发，单题与右键�
   console.log('PASS 记忆统计和清理只枚举键，保留配置、诊断和更新缓存');
 }
 {
-  const source = fs.readFileSync(new URL('./make-edge-store-bundle.mjs', import.meta.url), 'utf8');
+  const source = fs.readFileSync(new URL('./make-edge-store-bundle.mjs', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
   const files = new Map();
-  const read = file => files.get(file) ?? fs.readFileSync(new URL('../' + file, import.meta.url), 'utf8').replace(/\r\n/g, '\n');
+  const formal = formalSources(fileURLToPath(new URL('../', import.meta.url)));
+  const read = file => (files.get(file) ?? formal.get(file) ?? fs.readFileSync(new URL('../' + file, import.meta.url), 'utf8')).replace(/\r\n/g, '\n');
   const ctx = vm.createContext({ read, write: (file, text) => files.set(file, text), version: JSON.parse(read('manifest.json')).version });
-  const helpers = source.slice(source.indexOf('function removeBetween('), source.indexOf('function copyDir('));
+  const helpers = source.slice(source.indexOf('function removeBetween('), source.indexOf('\ntry {\n  for (const file of releaseFiles('));
   const transform = source.slice(source.indexOf('  const manifest = JSON.parse'), source.indexOf('  fs.mkdirSync(path.dirname(outPath)'));
   vm.runInContext(helpers + transform, ctx);
   const { spawnSync } = await import('node:child_process');
@@ -85,14 +88,61 @@ console.log('PASS 面板收起只由「开始」按钮触发，单题与右键�
   console.log('PASS 商店源码转换边界和转换后的语法（内存验证，不生成发布包）');
 }
 {
+  const formal = formalSources(fileURLToPath(new URL('../', import.meta.url)));
+  const settings = fs.readFileSync(new URL('../settings.html', import.meta.url), 'utf8');
+  const panel = fs.readFileSync(new URL('../content/homework/panel.js', import.meta.url), 'utf8');
+  const taskForm = settings.slice(settings.indexOf('<form id="taskForm"'), settings.indexOf('</form>', settings.indexOf('<form id="taskForm"')));
+  if (settings.includes('LOCAL_TASK_TEST_BEGIN')) assert.match(taskForm, /id="taskTestMode"/);
+  assert.doesNotMatch(panel, /taskTestMode|tasktest/);
+  assert.doesNotMatch(formal.get('settings.html'), /id="taskTestMode"/);
+  for (const source of formal.values()) assert.doesNotMatch(source, /taskTestMode|tasktest|holdForTest|测试模式/);
+  for (const [file, output] of [
+    ['release/push.mjs', /Buffer\.from\(formal\.get\(rel\)/],
+    ['release/build-package.py', /z\.writestr\(.*formal\[rel\]\)/],
+    ['make-edge-store-bundle.mjs', /for \(const \[file, source\] of formal\) write\(file, source\)/],
+    ['make-offline-bundle.mjs', /for \(const \[file, source\] of formal\) fs\.writeFileSync/],
+  ]) {
+    const script = fs.readFileSync(new URL(file, import.meta.url), 'utf8');
+    assert.match(script, /formal-sources\.mjs/, file);
+    assert.match(script, output, file);
+  }
+  console.log('PASS 四个正式发行入口都使用剔除本地测试模式后的源码');
+}
+{
+  const packageJson = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+  assert.equal(packageJson.scripts['test:release'], 'node tools/release/browser-regression.mjs');
+  for (const [file, hook, sideEffect] of [
+    ['release/build-package.py', /^subprocess\.run\(.*"browser-regression\.mjs".*check=True\)/m, 'os.makedirs('],
+    ['release/push.mjs', /^if \(PUSH\) execFileSync\(.*browser-regression\.mjs/m, 'const ref = api('],
+    ['make-edge-store-bundle.mjs', /^execFileSync\(.*browser-regression\.mjs/m, 'const stage = fs.mkdtempSync('],
+  ]) {
+    const source = fs.readFileSync(new URL(file, import.meta.url), 'utf8');
+    const gate = source.search(hook);
+    assert.ok(gate >= 0 && gate < source.indexOf(sideEffect), `${file} 必须先跑浏览器回归`);
+  }
+  console.log('PASS GitHub 打包、正式推送和 Edge 打包先通过浏览器回归');
+}
+{
   const manifest = JSON.parse(fs.readFileSync(new URL('../manifest.json', import.meta.url), 'utf8'));
   const files = [manifest.background.service_worker, manifest.options_page,
     ...Object.values(manifest.icons || {}),
     ...(manifest.content_scripts || []).flatMap(s => [...(s.js || []), ...(s.css || [])])];
   for (const file of files) assert.ok(fs.existsSync(new URL('../' + file, import.meta.url)), 'manifest 资源缺失：' + file);
-  console.log('PASS manifest 所有显式资源引用存在');
+  const root = fileURLToPath(new URL('../', import.meta.url));
+  const github = releaseFiles(root);
+  const edge = releaseFiles(root, { edge: true });
+  for (const file of [...files, '_locales/en/messages.json', '_locales/zh_CN/messages.json', 'content/homework/fonts/glyph-map.json']) {
+    assert.ok(github.includes(file) && edge.includes(file), '双发行版资源缺失：' + file);
+  }
+  for (const file of ['install-updater.cmd', 'repair-updater.cmd', 'tools/updater-bootstrap.ps1', 'tools/native-host.mjs',
+    'tools/autoupdate.mjs', 'tools/transaction-runner.mjs', 'tools/updater-network.mjs', 'tools/updater-setup-core.mjs']) {
+    assert.ok(github.includes(file) && !edge.includes(file), 'GitHub 更新器依赖归属错误：' + file);
+  }
+  const excluded = /(^|\/)(\.native|\.update|\.tmp|\.crinfo|hot-reload\.json|_locales\/_locales|dist\/|node_modules\/)/;
+  assert.ok(!github.some(file => excluded.test(file)), '发行清单包含本机文件');
+  console.log('PASS 双发行版资源、安装依赖及本机文件排除');
 }
-for (const mode of ['idle', 'answer', 'detect', 'analyze', 'course', 'storage-error', 'late-start']) {
+for (const mode of ['idle', 'answer', 'detect', 'analyze', 'course', 'task', 'storage-error', 'late-start']) {
   let starts = 0;
   const ctx = vm.createContext({
     run: mode === 'answer' ? { cancelled: false, items: [{ status: 'asking' }] } : null,
@@ -100,10 +150,40 @@ for (const mode of ['idle', 'answer', 'detect', 'analyze', 'course', 'storage-er
     getConfig: async () => ({ autoUpdate: true }), checkUpdate: async () => ({ ok: true, hasUpdate: true, latest: '2.0.0' }),
     loadQueue: async () => { if (mode === 'storage-error') throw Error('storage unavailable'); return mode === 'course' ? {} : null; },
     runUpdateViaHost: async () => { starts++; return { started: true }; },
-    chrome: { storage: { local: { set: async () => { if (mode === 'late-start') ctx.analyzingCount++; }, remove: async () => {} } } },
+    chrome: { storage: { local: { get: async () => ({ hwTaskState: { active: mode === 'task' } }), set: async () => { if (mode === 'late-start') ctx.analyzingCount++; }, remove: async () => {} } } },
   });
   vm.runInContext(sw.slice(sw.indexOf('const AUTO_UPDATE_INTERVAL'), sw.indexOf('setTimeout(autoUpdateTick')), ctx);
   await ctx.autoUpdateTick();
   assert.equal(starts, mode === 'idle' ? 1 : 0, '后台更新空闲保护：' + mode);
 }
 console.log('PASS 后台更新避开答题、识题、解析、刷课及未知存储状态');
+
+{
+  let current = 'previous', requested = 0, complete;
+  let response = new Promise(resolve => { complete = resolve; });
+  const ctx = vm.createContext({
+    crypto: { randomUUID: () => 'requested-' + ++requested },
+    nativeRequest: () => response,
+    chrome: { storage: { local: {
+      get: async () => ({ updateTransactionId: current }),
+      set: async ({ updateTransactionId }) => { current = updateTransactionId; },
+      remove: async () => { current = undefined; },
+    } } },
+  });
+  vm.runInContext(sw.slice(sw.indexOf('let updateStart;'), sw.indexOf('function updateStatus(')), ctx);
+  const first = ctx.runUpdateViaHost(), repeated = ctx.runUpdateViaHost();
+  assert.equal(first, repeated);
+  assert.equal(requested, 1);
+  assert.equal(current, 'previous');
+  complete({ ok: true, started: true, transactionId: 'running' });
+  assert.equal((await first).transactionId, 'running');
+  await ctx.clearUpdateId('previous');
+  assert.equal(current, 'running');
+  response = Promise.resolve({ ok: false });
+  assert.equal((await ctx.runUpdateViaHost()).ok, false);
+  assert.equal(current, 'running');
+  response = Promise.resolve({ ok: true, started: true, transactionId: 'new' });
+  await Promise.all([ctx.clearUpdateId('running'), ctx.runUpdateViaHost()]);
+  assert.equal(current, 'new');
+  console.log('PASS 重复更新沿用宿主事务，拒绝与旧回执不清除运行中的事务');
+}

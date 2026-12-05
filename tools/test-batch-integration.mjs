@@ -9,7 +9,7 @@ const code = source.slice(source.indexOf('async function fillAnswer('), source.i
 const sent = [], requests = [], writes = [];
 let active = 0, max = 0;
 const ctx = vm.createContext({
-  run: null, Date, crypto: { randomUUID }, startBatchQueue,
+  run: null, crypto: { randomUUID }, startBatchQueue, clearTimeout,
   setTimeout: (fn, ms) => setTimeout(fn, Math.min(ms, 5)),
   getConfig: async () => ({ engine: 'api', api: {} }),
   cacheKeyOf: async q => q.stem, cached: async () => null,
@@ -25,7 +25,10 @@ const ctx = vm.createContext({
   pauseRun: (_tab, reason) => { ctx.run.cancelled = true; throw Error(reason); },
   sendTab: (_tab, message, frameId) => {
     sent.push({ ...message, frameId });
-    if (message.type === 'HW_ANSWER') ctx.run.items[message.payload.index].status = 'filled';
+    if (message.type === 'HW_ANSWER') {
+      ctx.run.pendingFill.item.status = 'filled';
+      ctx.run.pendingFill.resolve();
+    }
     return Promise.resolve();
   },
 });

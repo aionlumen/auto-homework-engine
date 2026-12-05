@@ -42,32 +42,36 @@ import './options/options.js';
 
   /* 侧边栏：切换分区，并把当前分区同步到 URL hash（刷新、前进后退都停在原分区） */
   const navBtns = [...document.querySelectorAll('.side button')];
-  /* 侧栏四页：答题 / 刷课与任务 / 更新（含更新内容）/ 其他（记忆、诊断） */
-  const secs = { app: $('#sec-app'), course: $('#sec-course'), upd: $('#sec-upd'), other: $('#sec-other') };
+  /* API 和网页答题共用偏好与保存表单，由当前入口决定展示哪组配置。 */
+  const secs = Object.fromEntries(navBtns.map(b => [b.dataset.sec, document.getElementById(b.getAttribute('aria-controls'))]));
   /* 旧链接落到合并后的分区 */
   const SEC_ALIAS = { watch: 'course', task: 'course', notes: 'upd', mem: 'other', diag: 'other' };
-  let onSection = () => {};
   let enterUpdater = () => {};
   const goto = (id, push) => {
-    const key = secs[id] ? id : (SEC_ALIAS[id] || 'app');
-    navBtns.forEach((b) => b.setAttribute('aria-current', String(b.dataset.sec === key)));
-    Object.entries(secs).forEach(([k, el]) => (el.hidden = k !== key));
-    if (push) location.hash = key;
-    else history.replaceState(null, '', '#' + key);
-    onSection(key);
-  };
-  /* 合并分区后，进哪一页就加载哪一页的数据。
-     放在这里赋值：loadWatchSections / loadIssues 都在后面，提前赋值会在首次 goto 时踩 TDZ。
-     赋值完重跑一次 goto，首屏直接落在 #course / #other 时也能把数据读出来。 */
-  onSection = (key) => {
+    const target = Object.hasOwn(SEC_ALIAS, id) ? SEC_ALIAS[id] : id;
+    const key = Object.hasOwn(secs, target) ? target : 'api';
+    const selected = navBtns.find((b) => b.dataset.sec === key);
+    navBtns.forEach((b) => b.setAttribute('aria-current', String(b === selected)));
+    Object.values(secs).forEach((el) => (el.hidden = el !== secs[key]));
+    if (selected.dataset.engine) {
+      const engine = $('#engine');
+      engine.value = selected.dataset.engine;
+      engine.dispatchEvent(new Event('change'));
+      $('#h-app').textContent = selected.textContent;
+    }
+    if (location.hash !== '#' + key) history[push ? 'pushState' : 'replaceState'](null, '', '#' + key);
     if (key === 'course') loadWatchSections(); // 每次进来重读，别的页面改过也能对上
     if (key === 'other') loadIssues();
     enterUpdater(key);
   };
-  goto(location.hash.slice(1), false);
+  const openFromHash = async () => {
+    const id = location.hash.slice(1);
+    if (id && id !== 'app') { goto(id, false); return; }
+    const result = await send('GET_CONFIG');
+    if (location.hash.slice(1) === id) goto(result?.config?.engine === 'bridge' ? 'web' : 'api', false);
+  };
   navBtns.forEach((b) => b.addEventListener('click', () => goto(b.dataset.sec, true)));
-  window.addEventListener('hashchange', () => goto(location.hash.slice(1), false));
-  goto(location.hash.slice(1), false);
+  window.addEventListener('hashchange', openFromHash);
 
   /* 记忆：先读条数 → 已确认过直接清除，否则显示确认框 → 清除并报告（clearAck 与面板旧逻辑一致） */
   const memMsg = $('#memMsg');
@@ -140,7 +144,6 @@ import './options/options.js';
     if (res?.ok) out(watchMsg, n ? `已保存：每门课从第一节起连续完成 ${n} 节（只处理进度低于 35% 的课程）` : '已保存：整门课程从头刷到最后一节', 'ok');
     else out(watchMsg, '保存失败：' + (res?.error || '未知错误') + '，请刷新页面后重试', 'err');
   });
-  loadWatchSections();
 
   /* 诊断：把最近打开的网页（作业页）DOM 导出为 HTML 下载文件 */
   const diagMsg = $('#diagMsg');
@@ -193,14 +196,21 @@ import './options/options.js';
     out($('#diagnosticsMsg'), diagnosticsEnabled ? '诊断记录已开启' : '诊断记录已关闭');
   });
   loadDiagnostics();
-  let issues = [];
   let issueOffset = 0;
+  let issueRequest = 0;
   const issuePageSize = 50;
   const issueMsg = $('#issueMsg');
   async function loadIssues() {
+    const request = ++issueRequest;
     const result = await send('HW_ISSUE_LIST', { offset: issueOffset, limit: issuePageSize });
+    if (request !== issueRequest) return;
     if (!result?.ok) return out(issueMsg, '读取失败：' + (result?.error || '请刷新重试'), 'err');
-    issues = result.issues;
+    if (issueOffset > 0 && issueOffset >= result.total) {
+      issueOffset = Math.max(0, Math.ceil(result.total / issuePageSize) - 1) * issuePageSize;
+      return loadIssues();
+    }
+    issueOffset = result.offset;
+    const issues = result.issues;
     $('#issueCount').textContent = result.total ? `共 ${result.total} 条异常记录 · 当前显示 ${result.offset + 1}–${result.offset + issues.length} 条` : '暂时没有异常记录，正常运行不会产生记录';
     $('#issueExport').disabled = !result.total;
     $('#issueClear').disabled = !result.total;
@@ -254,7 +264,6 @@ import './options/options.js';
       clearTimeout(issueRefreshTimer); issueRefreshTimer = setTimeout(loadIssues, 200);
     }
   });
-  loadIssues();
   const diagBtn = $('#diagExport');
   diagBtn.addEventListener('click', async () => {
     if (!diagnosticsEnabled || diagnosticsBusy) return out(diagMsg, '请先开启「记录诊断」', 'err');
@@ -283,7 +292,7 @@ import './options/options.js';
         if (url.protocol !== 'https:') throw new Error('该页面不是 HTTPS，无法临时注入采集脚本；请在支持 HTTPS 的页面导出');
         const granted = await chrome.permissions.request({ origins: [url.origin + '/*'] });
         if (!granted) throw new Error('未获得该站点的访问权限，无法导出页面结构');
-        await chrome.scripting.executeScript({ target: { tabId: tab.id, frameId: 0 }, files: ['content/homework/diagnostics.js'] });
+        await chrome.scripting.executeScript({ target: { tabId: tab.id, frameIds: [0] }, files: ['content/homework/diagnostics.js'] });
         scene = await chrome.tabs.sendMessage(tab.id, { type: 'HW_DIAGNOSTIC_CAPTURE' }, { frameId: 0 });
       }
       if (!scene?.documents?.length) throw new Error(scene?.reason || '未取得页面结构');
@@ -305,6 +314,8 @@ import './options/options.js';
       syncDiagnosticsUI();
     }
   });
+
+  openFromHash();
 
   /* 更新内容：按小版本分组；功能取最近 3 个版本，Bug 修复只取最新 1 个版本。 */
   (() => {
@@ -512,11 +523,14 @@ import './options/options.js';
     updRun.disabled = false;
     updRun.textContent = '更新';
     if (state.phase === 'complete' || state.phase === 'confirmed') {
-      // confirmed＝宿主已收到「设置页就绪」的确认（本轮真正收尾），与 complete 同样算成功
       updRun.hidden = true;
-      out(updMsg, state.phase === 'confirmed' || state.updated
-        ? `已更新并通过运行验证到 v${state.latest}；作业页面请刷新(F5)后使用新版`
-        : `已是最新版本 v${state.latest}`, 'ok');
+      if (state.phase === 'confirmed' || state.settingsReady) {
+        out(updMsg, `已更新到 v${state.latest} 并通过运行验证。请刷新作业页面。`, 'ok');
+      } else if (state.updated) {
+        out(updMsg, `已写入 v${state.latest}。请在扩展管理页手动重载，再刷新作业页面。`, 'ok');
+      } else {
+        out(updMsg, `已是最新版本 v${state.latest}`, 'ok');
+      }
     } else if (state.phase === 'rolled_back') {
       out(updMsg, `新版连续两次未通过运行验证，已恢复 v${state.latest}。若插件未自动恢复，请到扩展管理页手动重载一次。${state.error ? ` 原因：${state.error}` : ''}`, 'err');
     } else if (state.phase === 'recovery_required') {

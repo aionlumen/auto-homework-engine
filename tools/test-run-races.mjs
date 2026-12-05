@@ -11,11 +11,11 @@ const flush=()=>new Promise(r=>setImmediate(r));
 const runOf=(name='old',tabId=7)=>({tabId,sourceUrl:name,cancelled:false,items:[{q:{stem:name},status:'filled'}]});
 function fixture(){
  const messages=[],cache=[];let asks=0;
- const context=vm.createContext({run:null,Date,crypto:{randomUUID},setTimeout,
+ const context=vm.createContext({run:null,crypto:{randomUUID},setTimeout,clearTimeout,
   getConfig:async()=>({engine:'api'}),cacheKeyOf:async q=>q.stem,cached:async()=>({answer:'B',verified:true}),cacheSet:async(...args)=>cache.push(args),
   askEngine:async()=>{asks++;return{answer:'A',verified:true};},AUTH_RE:/401/,RISKY_RE:/captcha/,notify(){},pauseRun(){throw Error('unexpected pause');},
   sendTab:(tabId,message)=>{messages.push({tabId,...message});return Promise.resolve();},detectingTabs:new Map()});
- context.startBatchQueue=items=>({get:id=>{const item=items.find(entry=>entry.id===id);return item?Promise.resolve().then(()=>context.askEngine({engine:'api'},item.question)).catch(error=>({error})):undefined;}});
+ context.startBatchQueue=items=>({get:id=>{const item=items.find(entry=>entry.id===id);return item?Promise.resolve().then(()=>context.askEngine({engine:'api'},item.question)).catch(error=>({error})):undefined;},stop(){}});
  vm.runInContext(code+'\nfunction stop(tabId){const sendResponse=value=>value;'+stopCode+'\n}',context);
  return{context,messages,cache,asks:()=>asks};
 }
@@ -83,7 +83,7 @@ function fixture(){
 }
 {
  const f=fixture();await f.context.startRun([{type:'choice'}],7,'page',false,'round-1');await flush();
- assert.equal(f.messages.find(m=>m.type==='HW_ANSWER').payload.requestId,'round-1');f.context.run.cancelled=true;
+ assert.equal(f.messages.find(m=>m.type==='HW_ANSWER').payload.requestId,'round-1');f.context.stop(7);
  console.log('PASS 正常答题回显面板发起轮次，迟到消息可按轮次丢弃');
 }
 {
@@ -95,6 +95,6 @@ function fixture(){
 {
  const f=fixture();await f.context.startRun([{type:'choice',_refresh:true}],7,'page',false,'confirm');await flush();
  assert.equal(f.messages.find(m=>m.type==='HW_ANSWER').payload.forceAsk,true,'单题重问必须传确认标记');
- f.context.run.cancelled=true;
+ f.context.stop(7);
  console.log('PASS 单题重问经 HW_START 路由仍触发覆盖确认');
 }

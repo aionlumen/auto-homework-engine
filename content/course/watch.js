@@ -71,7 +71,7 @@
   /* 音频任务点（ananas/modules/audio/index_new.html）用的是同一个 video.js 播放器，
      只是媒体元素是 <audio>。大学英语 6 节里有 4 个任务点是音频，只认 <video> 的话
      这些节永远刷不完（2026-10-21 实测：Active reading 剩 4 个点，其中就有音频）。 */
-  const allVideos = () => docs().flatMap((d) => [...d.querySelectorAll('video, audio')]);
+  const allVideos = (documents = docs()) => documents.flatMap((d) => [...d.querySelectorAll('video, audio')]);
   function finishedVideo(v) {
     try {
       let frame = v.ownerDocument.defaultView.frameElement;
@@ -115,6 +115,39 @@
      于是整节误判成「视频页」，真的空卡反而没人管（2026-10-22 现场诊断）。 */
   const hasSource = (v) => !!(v.currentSrc || v.getAttribute('src') || v.querySelector('source[src]'));
 
+  /* 站点自己在播放器里报「放不了」：openGauss 的音频页常驻一句
+     「音频转码失败，请使用其他软件另存后重新上传【9005】」，但音频文件其实是好的
+     （2026-12-05 实测：mp3 时长 89.75s、能正常解析）。它只是模块模板里的提示，
+     不代表任务点坏——所以不能当成插件失败跳过，交给下面的「无法自动播放」流程。
+     真正被浏览器拦的情况也走这里：点了播放器仍不动，提示用户点一下页面。 */
+  function playerSaysUnplayable(v) {
+    try {
+      const text = v.ownerDocument.body?.innerText || '';
+      return /转码失败|无法播放|播放失败|文件损坏|暂不支持/.test(text);
+    } catch { return false; }
+  }
+
+  /* 浏览器不允许「没人碰过的页面」自己出声：真实点击之前 play() 会被直接拒绝，
+     UI 看着像在播、currentTime 一秒不走（2026-12-05 ego 实测：无手势 play() 报
+     "user didn't interact with the document first"，有手势后静音播放立刻推进）。
+     插件点播放按钮不算用户手势，所以这种页面只能请用户点一下。 */
+  function needsUserGesture(v) {
+    try {
+      const ua = v.ownerDocument.defaultView?.navigator?.userActivation;
+      return !!ua && !ua.hasBeenActive;
+    } catch { return false; }
+  }
+  /* 需要用户点一下页面才能继续播放：带上专用 code，让各层不把它当普通失败记成
+     「未完成」（点完继续还能接着播），并让面板显示可操作提示。 */
+  const userGestureError = () => {
+    const error = new Error('音乐/视频被浏览器拦住自动播放，请点一下这个网页任意位置，再点「开始刷课」继续');
+    error.code = 'HW_USER_GESTURE_REQUIRED';
+    return error;
+  };
+  /* 这些错误要一路抛到 courseLoop 收尾：验证码要人工、自动播放要人工点一下，
+     都不能当成「这一题没做成」记进未完成。 */
+  const shouldBubble = (e) => e === STOP || e.code === 'HW_VERIFICATION_REQUIRED' || e.code === 'HW_USER_GESTURE_REQUIRED';
+
   function findVideo(ended) {
     /* 播完的（ended）不再认：一个页签里可能不止一个视频任务点（阅读卡里两幅画
        各带一个介绍短片，2026-10-20 实测），第一个播完要接着看第二个，
@@ -131,13 +164,28 @@
     return null;
   }
 
-  /* 阅读卡里的视频任务点角标（<span class="ans-job-icon ans-job-video …">）。
-     2026-10-20 实测：2.2「元典阅读」卡里有两个，是两幅画作的介绍短片，
-     刷课脚本当时只停留 4 秒就走，任务点永远不计（目录里 2.2 一直剩 1）。 */
+  /* 音频任务点的角标和视频不一样：openGauss 的音频卡里是
+     <div class="ans-job-icon" aria-label="任务点未完成">（没有 ans-job-video 类），
+     只查 .ans-job-video 会把它们漏成「阅读/其他」，站点已经记完成时还报「剩 N 个」
+     （2026-12-05 异常记录 10 组：卡片挂 ans-job-finished，目录却仍剩 1~11 个）。
+     判据：同一张卡片里的 iframe 指向 ananas 的 audio 模块。 */
+  function audioJobIcon(icon) {
+    try {
+      return /\/ananas\/modules\/audio\//.test(icon.closest('.ans-attach-ct')?.querySelector('iframe')?.src || '');
+    } catch { return false; }
+  }
+
+  /* 音视频任务点角标：视频（ans-job-video）+ 音频（audio 模块里的 plain 角标）。
+     2026-10-20 实测：2.2「元典阅读」卡里有两个视频短片，以前只停 4 秒就走，
+     任务点永远不计（目录里 2.2 一直剩 1）。 */
   function videoJobs() {
     const out = [];
     for (const d of docs()) {
-      try { out.push(...d.querySelectorAll('.ans-job-icon.ans-job-video')); } catch { /* 跨域文档跳过 */ }
+      let icons = [];
+      try { icons = [...d.querySelectorAll('.ans-job-icon')]; } catch { continue; }
+      for (const ic of icons) {
+        if (ic.classList.contains('ans-job-video') || audioJobIcon(ic)) out.push(ic);
+      }
     }
     return out;
   }
@@ -165,12 +213,17 @@
     return icons.length;
   }
 
-  /* 非视频任务点（阅读／文档／PPT）的角标。第一站那节就是视频看完了、
-     还剩一个非视频点没完成（2026-10-21 实测：父元素没有 .ans-job-finished）。 */
+  /* 非音视频任务点（阅读／文档／PPT）的角标。第一站那节就是视频看完了、
+     还剩一个非视频点没完成（2026-10-21 实测：父元素没有 .ans-job-finished）。
+     音频角标要一并排掉，否则它既进 videoJobs() 又进这里，被重复计数。 */
   function textJobs() {
     const out = [];
     for (const d of docs()) {
-      try { out.push(...d.querySelectorAll('.ans-job-icon:not(.ans-job-video)')); } catch { /* 跨域文档跳过 */ }
+      let icons = [];
+      try { icons = [...d.querySelectorAll('.ans-job-icon')]; } catch { continue; }
+      for (const ic of icons) {
+        if (!ic.classList.contains('ans-job-video') && !audioJobIcon(ic)) out.push(ic);
+      }
     }
     return out;
   }
@@ -1260,66 +1313,56 @@
     return max;
   }
 
-  /* 每个视频、每个目标档位只尝试一次原生菜单；不强写倍速，不与站点重置拉扯。
-     站点偶尔会把 playbackRate 重置回 1x，所以允许「再纠正 2 次、间隔 45 秒」，
-     既不放弃速度，也不会变成每 500ms 弹一次菜单的机器行为。 */
+  /* 用原生菜单切换倍速。菜单尚未渲染时不耗掉尝试次数，倍速漂移时有限次纠正。 */
   let rateFixes = 0;
   let rateNoted = false; // 已经提示过「这门没有倍速」，只提示一次
   async function applyRate(v) {
-    if (!v || v.ended) return;
-    if (autoRate) {
-      const m = menuMaxRate(v.ownerDocument);
-      if (m && Math.abs(m - rate) > 0.01) rate = m;
-    }
-    if (Math.abs(v.playbackRate - rate) < 0.01) return; // 已经是目标倍速
+    if (!on || !v || v.ended) return;
+    const doc = v.ownerDocument;
+    const highest = autoRate ? menuMaxRate(doc) : 0;
+    if (highest) rate = highest;
+    const needProbe = autoRate && !highest && menuSupport === null;
+    if (!needProbe && Math.abs(v.playbackRate - rate) < 0.01) return;
     const driftedRetry = rateFixes < 3 && Date.now() - lastRateTry >= 20000;
-    const wantMenu = menuSupport !== false && (Math.abs(menuClickedRate - rate) > 0.01 || driftedRetry);
+    const appeared = menuSupport === false && !!menuItem(rate, doc, true);
+    const wantMenu = appeared || (menuSupport !== false && (needProbe || Math.abs(menuClickedRate - rate) > 0.01 || driftedRetry));
     // 菜单路线：限速 2.5s 一次，免得每 500ms 把播放器菜单弹一遍
     if (wantMenu && !rateBusy && Date.now() - lastRateTry >= 2500) {
+      const toggle = pick('.vjs-playback-rate', doc);
+      if (!toggle) return;
       lastRateTry = Date.now();
       menuClickedRate = rate;
       rateBusy = true;
       rateFixes += 1;
-      let toggle = null;
       let opened = false;
       let clicked = false;
       try {
-        toggle = pick('.vjs-playback-rate', v.ownerDocument);
-        if (!toggle) {
-          menuSupport = false; // 这个播放器没有倍速菜单，别再找了
-        } else {
-          let item = menuItem(rate, v.ownerDocument); // 菜单本来就开着
-          if (!item) {
-            try { toggle.click(); } catch { /* 控件可能正被重建 */ }
-            opened = true;
-            await wait(350);
-            item = menuItem(rate, v.ownerDocument);
-            /* 有的皮肤给菜单容器加了 transition，350ms 还量不到尺寸（宽高为 0），
-               但项本身是存在的、点了就生效 —— 这时候放宽可见性要求再找一次。 */
-            if (!item) item = menuItem(rate, v.ownerDocument, true);
-          }
-          if (item) {
-            menuSupport = true;
-            clicked = true;
-            menuClickedRate = rate;
-            try { item.click(); } catch { /* 同上 */ }
-            await wait(150);
-          } else {
-            menuSupport = false; // 站点菜单里确实没有这一档
-            /* 有的课播放器把倍速菜单整个留空（站点按课程配置关掉了），
-               这时候只能按 1x 播；提一句就够，别每个视频都念一遍。 */
-            if (!rateNoted) {
-              rateNoted = true;
-              live('这门的播放器没提供倍速选项（站点限制），按 1x 播放');
-            }
-          }
+        let item = menuItem(rate, doc);
+        if (!item) {
+          try { toggle.click(); } catch { /* 控件可能正被重建 */ }
+          opened = true;
+          await wait(350);
+          if (!on || v.ended) return;
+          // 有些播放器展开菜单后才生成档位，此时重新取最高档。
+          if (autoRate) rate = menuMaxRate(doc) || rate;
+          item = menuItem(rate, doc) || menuItem(rate, doc, true);
+        }
+        menuSupport = !!item;
+        if (item) {
+          clicked = true;
+          menuClickedRate = rate;
+          try { item.click(); } catch { /* 控件可能正被重建 */ }
+          await wait(150);
+        } else if (!rateNoted) {
+          rateNoted = true;
+          live('这门的播放器没提供倍速选项（站点限制），按 1x 播放');
         }
       } finally {
         rateBusy = false;
       }
       if (!on || v.ended) return;
       if (Math.abs(v.playbackRate - rate) < 0.01) return; // 点菜单就生效了
-      if (opened && !clicked && toggle) { try { toggle.click(); } catch { /* 菜单关不上就算了 */ } }
+      if (opened && !clicked) { try { toggle.click(); } catch { /* 控件可能正被重建 */ } }
     }
   }
 
@@ -1333,7 +1376,6 @@
     if (Date.now() - lastKick < 4000) return;
     lastKick = Date.now();
     const attempt = videoAttempt;
-    try { v.muted = muted; } catch { /* 静音设不上也不影响后面点按钮 */ }
     const doc = v.ownerDocument;
     const btn = pick('.vjs-big-play-button', doc) || pick('.vjs-play-control', doc);
     if (btn) { try { btn.click(); } catch { /* 控件可能正好被重建，忽略 */ } }
@@ -1374,9 +1416,15 @@
     for (const v of allVideos()) pauseVideo(v);
   }
 
-  function setMuted(value) {
-    muted = !!value;
-    for (const v of allVideos()) v.muted = muted;
+  function muteWatchMedia(video) {
+    if (video.muted) return;
+    video.muted = true;
+    mutedMedia.add(video);
+  }
+
+  function restoreWatchMedia() {
+    for (const video of mutedMedia) video.muted = false;
+    mutedMedia.clear();
   }
 
   function setRate(value, automatic = false) {
@@ -1513,7 +1561,7 @@
         }
         await runQuiz();
       } catch (e) {
-        if (e === STOP || e.code === 'HW_VERIFICATION_REQUIRED') throw e;
+        if (shouldBubble(e)) throw e;
         await recordWatchSkip(e, { task: '章节测验 ' + (index + 1) }, true);
       } finally {
         if (my === gen) { activeQuizFrame = null; activeQuizId = ''; }
@@ -1540,7 +1588,7 @@
   let videoAttempt = 0;
   const failedChapters = new Set();
   let autoRate = false; // 倍速跟播放器菜单里最高档走，不看用户选的数字
-  let muted = true;
+  const mutedMedia = new Set();
   let guard = 0; // 只在看视频时开着的守倍速定时器
   let stopGuard = 0; // 停止后守 5 秒，防止站点自己把播放接回去
   let live = () => {};
@@ -1557,6 +1605,7 @@
   }
 
   async function watchVideo() {
+    const myGen = gen;
     videoFailure = null;
     videoAttempt++;
     let deadline = Date.now() + VIDEO_WAIT;
@@ -1606,6 +1655,7 @@
         if (!on || document.hidden) return;
         const v = findVideo(endedEls);
         if (!v) return;
+        muteWatchMedia(v);
         if (v.paused) kick(v); else kickFails = 0;
         applyRate(v);
       }, TICK);
@@ -1638,6 +1688,7 @@
         for (const v of pendingVideos()) if (v.ended) markEnded(v);
         const v = findVideo(endedEls);
         if (v) {
+          muteWatchMedia(v);
           if (v !== current) {
             current = v;
             videoAttempt++;
@@ -1667,6 +1718,10 @@
             }
             if (hiddenTries >= MAX_KICK_FAIL && Date.now() - hiddenTryAt >= 2500) {
               if (await reloadPlayer(v)) continue;
+              if (playerSaysUnplayable(v)) throw new Error('站点提示该音视频无法播放（转码失败或文件异常），已跳过');
+              /* 用户从没点过这个页面：后台播放恢复失败几乎必然是自动播放被拦，
+                 停到「点一下网页再继续」比报未完成更有用（2026-12-05 异常记录）。 */
+              if (needsUserGesture(v)) throw userGestureError(v);
               throw new Error('后台播放自动恢复仍失败，保留未完成并继续后续任务');
             }
             lastAdvance = Date.now();
@@ -1679,8 +1734,15 @@
             hiddenTries = 0; hiddenTryAt = 0;
           }
           hiddenSince = 0;
+          if (needsUserGesture(v) && Date.now() - lastAdvance >= 15000) throw userGestureError(v);
           if (v.error || Date.now() - lastAdvance >= 150000) {
             if (await reloadPlayer(v)) continue;
+            /* 站点自己写着「转码失败/无法播放」：这是站点侧的问题，重试也不会好，
+               记一句说明后跳过这一节，不要把播放停滞的锅算给插件。 */
+            if (playerSaysUnplayable(v)) throw new Error('站点提示该音视频无法播放（转码失败或文件异常），已跳过');
+            /* 播不动且页面从没被真实点过：这是浏览器的自动播放限制，点播放器也没用。
+               立刻停到「需要你点一下」而不是空等 150 秒后报插件失败（2026-12-05 实测）。 */
+            if (needsUserGesture(v)) throw userGestureError(v);
             throw new Error(v.error ? '播放器错误：' + (v.error.message || v.error.code) : '播放停滞超过150秒');
           }
           if (videoFailure) {
@@ -1708,6 +1770,7 @@
     } finally {
       clearInterval(myGuard);
       if (guard === myGuard) guard = 0;
+      if (myGen === gen) restoreWatchMedia();
       for (const v of hooked) v.removeEventListener('ended', onEnded);
     }
     return false;
@@ -1902,7 +1965,7 @@
            不提交、也不算完成，但**不要停整轮**——停下来就永远刷不完剩下的课，
            而限定的这几节本来就有「补刷一轮、仍不行就记下继续」的兜底。
            真正需要人来的只有验证码，那条在 checkVerification 里会暂停。（2026-10-21） */
-        if (e === STOP || e.code === 'HW_VERIFICATION_REQUIRED') throw e;
+        if (shouldBubble(e)) throw e;
         await recordWatchSkip(e, { task: '章节测验', submitted: false }, true);
         return false;
       }
@@ -2135,7 +2198,7 @@
     const chapterId = activeChapterId();
     const tab = tabList().find(tabActive);
     const documents = docs();
-    const media = allVideos().map(v => ({ position: Math.floor(v.currentTime || 0),
+    const media = allVideos(documents).map(v => ({ position: Math.floor(v.currentTime || 0),
       duration: Number.isFinite(v.duration) ? v.duration : null, paused: v.paused, ended: v.ended, readyState: v.readyState }));
     const frames = documents.map(doc => ({ path: new URL(doc.URL || location.href).pathname,
       readyState: doc.readyState, scroll: Math.floor(doc.scrollingElement?.scrollTop || 0),
@@ -2403,7 +2466,7 @@
           }
         }
         } catch (e) {
-          if (e === STOP || e.code === 'HW_VERIFICATION_REQUIRED') throw e;
+          if (shouldBubble(e)) throw e;
           await recordWatchSkip(e, { chapter: cur.name, task: `第 ${t + 1} 页签` }, true);
         }
       }
@@ -2476,7 +2539,7 @@
       live(`${scopeChapters ? '本次' : ''}已完成 ${completed}/${list.length} 节 · ${leftText()}`);
       i++;
       } catch (e) {
-        if (e === STOP || e.code === 'HW_VERIFICATION_REQUIRED') throw e;
+        if (shouldBubble(e)) throw e;
         await recordWatchSkip(e, { chapter: cur.name, task: '进入或处理章节' });
         i++;
       }
@@ -2578,6 +2641,7 @@
       if (stopTrace.length > 5) stopTrace.shift();
       holdPaused();
     }
+    restoreWatchMedia();
     live('已停止');
     if (was) {
       try { onStop(); } catch { /* 面板回调出错不影响脚本收尾 */ }
@@ -2613,10 +2677,20 @@
         live('已暂停：请在网页手动完成验证码后继续');
         return;
       }
+      /* 浏览器拦了自动播放：不是插件的错，也不是这一节真的做不完——暂停队列，
+         等用户点一下页面再点「开始刷课」，就能接着播（2026-12-05 实测）。 */
+      if (e.code === 'HW_USER_GESTURE_REQUIRED') {
+        stop();
+        try { await chrome.runtime.sendMessage({ type: 'HW_WATCH_PAUSE', payload: { reason: e.message } }); }
+        catch { /* 同验证码：后台不可用也不继续操作页面 */ }
+        note(e.message);
+        live('已暂停：请点一下网页任意位置，再点「开始刷课」');
+        return;
+      }
       await recordWatchSkip(e, { task: '课程处理', action: '跳过当前课程' });
+      if (my !== gen) return;
       if (multi) await reportCourseDone(multi.courses[multi.index]?.key || '', { status: 'incomplete' });
       else note('本门课程已终止：' + String(e.message || e));
-      stop();
     }).finally(() => { if (my === gen) stop(); });
   }
 
@@ -2644,7 +2718,6 @@
     pageKind,
     currentCourse,
     quizGrade,
-    setMuted,
     setRate,
     findVideo,
     nodes,

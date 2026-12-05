@@ -99,6 +99,15 @@ const LATEX_SYM = {
   Delta: 'Δ', Sigma: 'Σ', Omega: 'Ω', Phi: 'Φ', Theta: 'Θ', Lambda: 'Λ',
 };
 
+/* 选项文字是否全为空：整题靠图片表达选项（超星公式题常见，「期望与方差」第 1 题就是这样）。
+   这种题文字永远对不上，只能让模型回字母、再按字母取答案。 */
+function isOptionless(q) {
+  if (q.type !== 'choice' && q.type !== 'multi') return false;
+  const options = q.options || [];
+  if (options.length < 2) return false;
+  return options.every((o) => !norm(String(stripOptionKey(o.text, o.key))).replace(/^[A-Ha-h]\s*/, ''));
+}
+
 /* JSON 契约答案 → 填写器格式：选项文字反查字母；判断题归一化为 对/错 */
 function jsonToAnswer(q, items) {
   /* 比较用的规范化：统一 LaTeX 与 Unicode 写法，再去掉 $、转义反斜杠和全部空白。
@@ -113,9 +122,44 @@ function jsonToAnswer(q, items) {
     .replace(/\$/g, '')
     .replace(/\s+/g, '');
   if (q.type === 'choice' || q.type === 'multi') {
-    const wanted = items.map((s) => cmp(s));
     const options = (q.options || []).map(o => ({ key: o.key,
       text: cmp(stripOptionKey(o.text, o.key)) }));
+    /* 选项全是图片、没有文字：模型只能回字母。按字母取答案，不再要求文字匹配。
+       只认「整段就是一个字母」或「选 X / 答案：X」这类明确指向字母的写法；
+       模型若回了公式（"a^2D(X)"），里面含的 D 是变量不是选项，不能瞎猜。 */
+    if (isOptionless(q)) {
+      const valid = new Set(options.map(o => String(o.key).toUpperCase()));
+      const letters = items.flatMap((item) => {
+        const text = String(item || '').trim();
+        const bare = /^([A-H])[.、．:：)）号]?\s*$/i.exec(text);
+        if (bare) return [bare[1].toUpperCase()];
+        const pointed = /(?:选项|答案|选|是)\s*[:：]?\s*([A-H])(?:\s*$|[\s,，、.。])/i.exec(text);
+        if (pointed) return [pointed[1].toUpperCase()];
+        const joint = /^[A-H]{2,8}$/.exec(text);
+        return joint ? [...joint[0].toUpperCase()] : [];
+      }).filter((key) => valid.has(key));
+      const unique = [...new Set(letters)];
+      if (q.type === 'choice') return unique.length === 1 ? unique[0] : '';
+      return unique.length ? unique.sort().join('') : '';
+    }
+    if (q.strictTaskChoices) {
+      const single = q.type === 'choice';
+      const label = single ? /^[A-H]$/i : /^[A-H](?:[\s,，、]+[A-H])*$/i;
+      const picked = items.flatMap(item => {
+        const text = item.trim();
+        if (label.test(text)) return text.toUpperCase().match(/[A-H]/g);
+        const prefix = /^([A-H])(?:[.、．:：)）]+\s*|\s+)(.+)$/i.exec(text);
+        const matches = options.filter(o => o.text && (cmp(text) === o.text ||
+          (prefix && String(o.key).toUpperCase() === prefix[1].toUpperCase() && cmp(prefix[2]) === o.text)));
+        if (!single && !matches.length && /^[A-H]{2,8}$/.test(text)) return [...text];
+        return [matches.length === 1 ? String(matches[0].key).toUpperCase() : ''];
+      });
+      const valid = new Set(options.map(o => String(o.key).toUpperCase()));
+      if ((single && picked.length !== 1) || new Set(picked).size !== picked.length ||
+          picked.some(key => !/^[A-H]$/.test(key) || !valid.has(key))) return '';
+      return picked.sort().join('');
+    }
+    const wanted = items.map((s) => cmp(s));
     const letters = [];
     /* 有些模型直接回选项字母（"A" 或 "ABCD"），不必再拿文字反查。 */
     if (wanted.every((w) => /^[A-Ha-h]$/.test(w))) {
@@ -179,12 +223,19 @@ export function buildMessages(q, policy = {}) {
     const opts = (q.options || [])
       .map((o) => `${o.key}. ${stripOptionKey(o.text, o.key)}`)
       .join('\n');
+    /* 选项文字全是空的（整题是公式图片，如「期望与方差」第 1 题）：AI 回公式文字无法
+       与空选项比对，这类题只能按字母作答（2026-12-05 用户反馈「第一题写不了」）。 */
+    const optionless = isOptionless(q);
     let rule = '';
     if (q.type === 'choice') {
-      rule = `single=从选项中选出唯一正确的一项，输出该选项的完整文字（不含字母前缀）。`;
+      rule = optionless
+        ? 'single=各选项是图片，没有文字，只能输出正确选项的字母（A/B/C/D 中的一个）。'
+        : `single=从选项中选出唯一正确的一项，输出该选项的完整文字（不含字母前缀）。`;
       if (!policy.bestEffort) rule += ' 数值题先按题干完整计算；若结果与所有选项均不符，输出 {"answers":[]}，不要强行选一个。';
     } else if (q.type === 'multi') {
-      rule = `multiple=选出全部正确选项（通常 2~4 个，漏选、多选都算错），按选项顺序输出它们的完整文字（不含字母前缀）。`;
+      rule = optionless
+        ? 'multiple=各选项是图片，没有文字，只输出全部正确选项的字母，按字母顺序连写（如 ABD）。漏选、多选都算错。'
+        : `multiple=选出全部正确选项（通常 2~4 个，漏选、多选都算错），按选项顺序输出它们的完整文字（不含字母前缀）。`;
     } else if (q.type === 'judge') {
       rule = `judgement=只输出 "正确" 或 "错误"。判断题必须核对题干中的每个关键术语、时间、主体和结论；不能因核心事件大致属实就判整句正确。尤其不要把相近但含义不同的制度或概念直接视为同义词。只有题干全部关键表述均成立才答正确，有一处关键表述不成立就答错误。`;
     } else {
@@ -412,6 +463,15 @@ function parseMulti(up) {
 }
 
 export function parseAnswer(q, raw) {
+  if (q.strictTaskChoices) {
+    const text = String(raw ?? '').trim().replace(/^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/i, '$1').trim();
+    const items = text.startsWith('{')
+      ? (text.endsWith('}') ? parseJSONAnswers(text, q) : null)
+      : [text.replace(/^(?:最终)?答案\s*(?:(?:是|为)\s*[:：]?|[:：])\s*/, '')];
+    const answer = items && jsonToAnswer(q, items);
+    if (answer) return answer;
+    throw new Error('AI 未明确给出本题有效选项，请人工核对');
+  }
   /* JSON 校验失败必须停下，不能把 answers 字段名中的 A 当成选项。 */
   const items = parseJSONAnswers(raw, q);
   if (items) {

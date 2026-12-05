@@ -16,13 +16,14 @@
       border-radius:var(--dd-radius,6px);background:#fff;color:#111827;font:inherit;font-size:var(--dd-font,12px);font-weight:500;cursor:pointer;text-align:left}
     .ddtrig:hover{border-color:#C7D0DB;background:#fff;color:#111827}
     .ddtrig:active{background:#F3F4F6;color:#111827}
-    .ddtrig:focus-visible,.ddtrig[aria-expanded="true"]{border-color:#64748B;outline:none;box-shadow:none}
+    .ddtrig[aria-expanded="true"]{border-color:#64748B}
+    .ddtrig:focus-visible{border-color:#475569;outline:none;box-shadow:inset 0 0 0 1px #475569}
     .ddtrig:disabled,.ddtrig:disabled:hover{background:#EEF1F5;color:#6B7480;border-color:var(--dd-line,#E3E8EF);cursor:not-allowed}
     .ddname{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
     /* 箭头用边框画三角：Unicode 字形（▾）在不同字体下大小和基线都不受控 */
     .ddcaret{flex:none;width:0;height:0;border:4px solid transparent;border-top-color:#6B7280;transition:transform .15s ease}
     .ddtrig[aria-expanded="true"] .ddcaret{border-top-color:#4B5563;transform:rotate(180deg)}
-    .ddlist{position:fixed;z-index:2147483647;min-width:180px;max-width:320px;max-height:264px;overflow-y:auto;overscroll-behavior:contain;padding:4px;background:#fff;
+    .ddlist{position:fixed;z-index:2147483647;box-sizing:border-box;max-width:min(320px,calc(100vw - 16px));max-height:264px;overflow-y:auto;overscroll-behavior:contain;padding:4px;background:#fff;
       border:1px solid #E3E8EF;border-radius:calc(var(--dd-radius,6px) + 4px);
       box-shadow:0 6px 16px -8px rgba(15,23,42,.20),0 1px 3px -1px rgba(15,23,42,.08)}
     .ddlist.hidden{display:none}
@@ -54,6 +55,7 @@
     const trig = document.createElement('button');
     trig.type = 'button';
     trig.className = 'ddtrig';
+    trig.setAttribute('role', 'combobox');
     trig.setAttribute('aria-haspopup', 'listbox');
     trig.setAttribute('aria-expanded', 'false');
     const name = document.createElement('span');
@@ -65,7 +67,9 @@
 
     const list = document.createElement('div');
     list.className = 'ddlist hidden';
+    list.id = 'ddlist-' + ++seq;
     list.setAttribute('role', 'listbox');
+    trig.setAttribute('aria-controls', list.id);
     /* 选项 DOM 必须能重建：题目下拉的项随检测结果变化，只改 items 数组会让列表显示旧项。 */
     let opts = [];
     const buildOpts = () => {
@@ -97,7 +101,8 @@
     // 用 aria-activedescendant 而不是移动真实焦点：焦点始终留在触发器上，关闭时机只需管触发器
     function setHot(o, scrollIntoView = false) {
       if (!o) return;
-      opts.forEach((x) => x.classList.toggle('hot', x === o));
+      hot?.classList.remove('hot');
+      o.classList.add('hot');
       hot = o;
       trig.setAttribute('aria-activedescendant', o.id);
       if (scrollIntoView && (o.offsetTop < list.scrollTop || o.offsetTop + o.offsetHeight > list.scrollTop + list.clientHeight)) {
@@ -107,12 +112,14 @@
 
     function place() {
       const r = trig.getBoundingClientRect();
-      list.style.minWidth = Math.round(r.width) + 'px';
-      const lr = list.getBoundingClientRect();
-      const below = window.innerHeight - r.bottom - 8;
-      const flip = lr.height > below && r.top - 8 > below; // 下方放不下且上方更宽裕就向上翻
-      list.style.left = Math.max(8, Math.min(r.left, window.innerWidth - lr.width - 8)) + 'px';
-      list.style.top = (flip ? Math.max(8, r.top - lr.height - 6) : r.bottom + 6) + 'px';
+      list.style.minWidth = Math.min(Math.round(r.width), 320, window.innerWidth - 16) + 'px';
+      list.style.maxHeight = '';
+      const below = window.innerHeight - r.bottom - 14;
+      const above = r.top - 14;
+      const flip = list.offsetHeight > below && above > below;
+      list.style.maxHeight = Math.min(264, Math.max(0, flip ? above : below)) + 'px';
+      list.style.left = Math.max(8, Math.min(r.left, window.innerWidth - list.offsetWidth - 8)) + 'px';
+      list.style.top = (flip ? r.top - list.offsetHeight - 6 : r.bottom + 6) + 'px';
     }
 
     function onScroll(event) {
@@ -125,10 +132,11 @@
       list.classList.add('hidden');
       trig.setAttribute('aria-expanded', 'false');
       trig.removeAttribute('aria-activedescendant');
+      hot?.classList.remove('hot');
       hot = null;
-      opts.forEach((o) => o.classList.remove('hot'));
       window.removeEventListener('resize', close);
       window.removeEventListener('scroll', onScroll, true);
+      document.removeEventListener('pointerdown', onOutsidePointer, true);
       if (byRoot.get(root) === close) byRoot.delete(root);
     }
 
@@ -140,11 +148,12 @@
       list.classList.remove('hidden');
       trig.setAttribute('aria-expanded', 'true');
       render();
-      setHot(optFor(cur), true);
       place();
+      setHot(optFor(cur), true);
       byRoot.set(root, close);
       window.addEventListener('resize', close);
       window.addEventListener('scroll', onScroll, true);
+      document.addEventListener('pointerdown', onOutsidePointer, true);
     }
 
     function pick(id) {
@@ -164,6 +173,9 @@
         if (!opened) return open();
         const step = e.key === 'ArrowDown' ? 1 : -1;
         setHot(opts[(opts.indexOf(hot) + step + opts.length) % opts.length], true);
+      } else if (opened && (e.key === 'Home' || e.key === 'End')) {
+        e.preventDefault();
+        setHot(e.key === 'Home' ? opts[0] : opts.at(-1), true);
       } else if (opened && (e.key === 'Enter' || e.key === ' ')) {
         e.preventDefault();
         pick(hot ? hot.dataset.id : cur);
@@ -175,16 +187,10 @@
       }
     });
     // 点击控件之外关闭：composedPath 才能看穿 Shadow DOM（面板在 shadow 里）
-    document.addEventListener(
-      'pointerdown',
-      (e) => {
-        if (list.classList.contains('hidden')) return;
-        const path = e.composedPath ? e.composedPath() : [e.target];
-        if (path.includes(trig) || path.includes(list)) return;
-        close();
-      },
-      true,
-    );
+    function onOutsidePointer(e) {
+      const path = e.composedPath();
+      if (!path.includes(trig) && !path.includes(list)) close();
+    }
 
     render();
     return {
@@ -201,6 +207,7 @@
       },
       /* 题目列表是动态的：重新检测后项会变，必须重建选项 DOM。 */
       setItems(next) {
+        close();
         items = next.length ? next : [{ id: '', label: '暂无题目' }];
         trig.disabled = !next.length;
         if (!items.some((i) => i.id === cur)) cur = items[0].id;

@@ -4,6 +4,8 @@
   const HW = (window.HW = window.HW || {});
   if (HW.FontDecoder) return;
   const states = new WeakMap();
+  // 与基础索引不同、已经通过页面字体渲染核对的字形。
+  const VERIFIED_GLYPHS = { '853282a1384f4530646731420466a2b4656975db9492efb3132377235989480a': '民' };
   function glyphs(bytes) {
     const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const u16 = p => view.getUint16(p), i16 = p => view.getInt16(p), u32 = p => view.getUint32(p);
@@ -98,7 +100,7 @@
         throw error;
       }
       if (!response?.ok) throw new Error(response?.error || '无法读取本地字体索引');
-      state.map = new Map(entries.map(([char, hash]) => [char, response.map[hash] || null]));
+      state.map = new Map(entries.map(([char, hash]) => [char, response.map[hash] || VERIFIED_GLYPHS[hash] || null]));
     })().catch(error => {
       if (states.get(doc) === state) states.delete(doc);
       throw error;

@@ -4,18 +4,24 @@ import vm from 'node:vm';
 import { webcrypto } from 'node:crypto';
 
 const sw = fs.readFileSync(new URL('../background/service-worker.js', import.meta.url), 'utf8');
-const code = sw.slice(sw.indexOf('function cacheKeyOf('), sw.indexOf('async function rerunOne('));
+const code = sw.slice(sw.indexOf('const imageDataOf ='), sw.indexOf('async function rerunOne('));
 const q = { type: 'choice', stem: '泊松分布参数', options: ['1.5', '2', '2.5', '3'].map((text, i) => ({ key: 'ABCD'[i], text })) };
 async function runCase({ engine = 'bridge', auto = false, error, question = q }) {
   const sent = [], cached = [], issues = [], asked = [];
   const math = Object.create(Math); math.random = () => .5;
   let ctx;
-  ctx = vm.createContext({ run: null, crypto: webcrypto, Math: math, setTimeout,
+  ctx = vm.createContext({ run: null, crypto: webcrypto, Math: math, setTimeout, clearTimeout,
     getConfig: async () => ({ engine, bridge: { delayMin: 0, delayMax: 0 } }),
     openBridgeView: async () => ({}), hashKey: async text => text,
     chrome: { storage: { local: { get: async () => ({}), set: async value => cached.push(value) } } },
     askEngine: async (config, item) => { asked.push(item); if (asked.length === 1) throw error; return { answer: 'A' }; },
-    sendTab: (id, message) => { sent.push(message); if (message.type === 'HW_ANSWER') ctx.run.items[message.payload.index].status = 'filled'; },
+    sendTab: (id, message) => {
+      sent.push(message);
+      if (message.type === 'HW_ANSWER') {
+        ctx.run.pendingFill.item.status = 'filled';
+        ctx.run.pendingFill.resolve();
+      }
+    },
     recordIssue: async entry => issues.push(entry), notify: () => {},
     RISKY_RE: /风控|安全验证|验证码|需要登录/, AUTH_RE: /HTTP 40[13]/,
     pauseRun: async (id, reason) => { ctx.run.cancelled = true; sent.push({ type: 'HW_DONE', payload: { paused: reason } }); },

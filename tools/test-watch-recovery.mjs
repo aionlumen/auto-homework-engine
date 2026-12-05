@@ -15,6 +15,8 @@ assert.equal(calc({ done: 3, total: 3 }, 2), 0);
 console.log('PASS 时间估算：无样本、旧污染数据、异常值、倍速与已完成');
 
 const loop = source.slice(source.indexOf('  async function recordWatchSkip('), source.indexOf('  /* 停止后站点可能自己'));
+/* courseLoop 的 catch 用 shouldBubble() 区分「要人工处理」的错误，切片要一并带上。 */
+const helpers = source.slice(source.indexOf('  const userGestureError ='), source.indexOf('  function findVideo(ended)'));
 function fixture(failure) {
   let active = '1', tab = 0;
   const chapters = [{ id: '1', name: '出错章' }, { id: '2', name: '后续章' }];
@@ -64,7 +66,7 @@ function fixture(failure) {
   });
   if (failure === 'entry') active = '0';
   if (failure === 'incomplete') context.multi = { index: 0, courses: [{ key: 'course', name: '测试课程' }] };
-  vm.runInContext(loop, context);
+  vm.runInContext(helpers + '\n' + loop, context);
   return { context, STOP, calls, messages, reports, notes, run: () => context.courseLoop() };
 }
 const success = fixture('success');

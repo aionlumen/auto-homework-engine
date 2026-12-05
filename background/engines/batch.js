@@ -2,17 +2,32 @@
 import { parseAnswer, readableMath, stripOptionKey } from './engine.js';
 import { checkCalculation } from './arithmetic.js';
 
+/* 附加题图。images 每项可以是纯 data URL，也可以是 {label, data}：
+   带 label 时按组写一句说明，让模型知道「接下来这几张图是题干 / 选项 A / 选项 B」。
+   一道题一个选项常由 2 张图组成（第 6 题就是），不给标签模型会自己数错位，
+   把选项 B 的图当成 C，最后选出看似合理的错答案（2026-12-05 第 4/6 题）。 */
 export function attachImages(messages, images = []) {
   if (!images.length) return messages;
   const index = messages.findLastIndex(m => m.role === 'user');
   if (index < 0) throw new Error('题目消息缺少用户内容');
+  const rows = images.map((img) => (typeof img === 'string' ? { label: '', data: img } : img));
   const result = messages.slice();
   const existing = result[index].content;
   const parts = Array.isArray(existing) ? [...existing] : [{ type: 'text', text: String(existing) }];
-  for (const image of images) {
-    if (typeof image !== 'string' || !/^data:image\/(?:png|jpeg|webp|gif);base64,/i.test(image)) throw new Error('图片数据无效');
-    parts.push({ type: 'image_url', image_url: { url: image } });
+  const pairs = rows.filter((row) => row.label).map((row) => row.label);
+  if (pairs.length) {
+    const order = [...new Set(pairs)].map((label) => {
+      const n = pairs.filter((x) => x === label).length;
+      return n > 1 ? `${label}（${n} 张，连起来是一个完整的式子）` : label;
+    });
+    parts.push({ type: 'text', text: `\n【配图说明】下面按顺序附上 ${rows.length} 张图：${order.join(' → ')}。同一选项的多张图属于同一选项，请合起来看，不要张冠李戴。` });
   }
+  rows.forEach((row, i) => {
+    const image = row.data;
+    if (typeof image !== 'string' || !/^data:image\/(?:png|jpeg|webp|gif);base64,/i.test(image)) throw new Error('图片数据无效');
+    if (rows.length > 1) parts.push({ type: 'text', text: `第 ${i + 1} 张${row.label ? '（' + row.label + '）' : ''}：` });
+    parts.push({ type: 'image_url', image_url: { url: image } });
+  });
   result[index] = { ...result[index], content: parts };
   return result;
 }
@@ -31,11 +46,20 @@ export function buildBatchMessages(items) {
     const opts = (q.options || []).map(o => `${o.key}. ${readableMath(stripOptionKey(o.text, o.key))}`).join('\n');
     const slots = q.type === 'blank' ? (q.slotOptions || []).map((v, i) => v?.length ? `第 ${i + 1} 空选项：${JSON.stringify(v.map(x => readableMath(x)))}` : '').filter(Boolean).join('\n') : '';
     const blanks = q.type === 'blank' && q.blanks ? `（共 ${q.blanks} 空，按顺序每空一个答案）` : '';
-    parts.push({ type: 'text', text: `【题号 ${item.id}】【题型 ${q.type}】${blanks}\n${readableMath(q.stem)}\n${opts}${slots ? '\n' + slots : ''}` });
-    for (const image of item.images || []) {
+    /* 选项全是图片（没有文字）：附一句「按字母答」，否则模型会描述公式，无法与空选项对应。 */
+    const optionless = (q.type === 'choice' || q.type === 'multi') && (q.options || []).length >= 2 &&
+      (q.options || []).every(o => !readableMath(stripOptionKey(o.text, o.key)).replace(/^[A-Ha-h]\s*/, '').trim());
+    const hint = optionless ? '\n（本小题各选项是图片、没有文字，answers 只填正确选项字母，如 ["C"] 或 ["ABD"]）' : '';
+    parts.push({ type: 'text', text: `【题号 ${item.id}】【题型 ${q.type}】${blanks}\n${readableMath(q.stem)}\n${opts}${hint}${slots ? '\n' + slots : ''}` });
+    /* 图片可能是字符串，也可能是 {label,data}（分组标签）：两种都认，带标签时按组说明，
+       避免多图题（第 6 题每选项 2 张图）把选项图数错位。 */
+    const rows = (item.images || []).map((img) => (typeof img === 'string' ? { label: '', data: img } : img));
+    rows.forEach((row, i) => {
+      const image = row.data;
       if (typeof image !== 'string' || !/^data:image\/(?:png|jpeg|webp|gif);base64,/i.test(image)) throw new Error('图片数据无效');
+      if (rows.length > 1) parts.push({ type: 'text', text: `第 ${item.id} 题第 ${i + 1} 张${row.label ? '（' + row.label + '）' : ''}：` });
       parts.push({ type: 'image_url', image_url: { url: image } });
-    }
+    });
   }
   return [{ role: 'system', content: '你是严谨的答题助手。只按要求输出 JSON。' }, { role: 'user', content: parts }];
 }

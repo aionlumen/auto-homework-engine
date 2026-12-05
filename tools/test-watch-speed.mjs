@@ -65,3 +65,54 @@ function fixture({ readyAfter = 0, wrongChapter = false, stopAt = Infinity, veri
   assert.equal(f.clicks(), 1);
   console.log('PASS 等待中出现验证立即交给人工，不继续连点');
 }
+
+const rateCode = source.slice(source.indexOf('  let lastRateTry ='), source.indexOf('  /* 让视频播起来：'));
+
+function player({ control = true, choices = true, speed = 1 } = {}) {
+  let now = 10000;
+  let opened = false;
+  let loaded = false;
+  const doc = { querySelectorAll: () => loaded ? items : [] };
+  const video = { ownerDocument: doc, playbackRate: speed, ended: false };
+  const items = [1, 1.25, 1.5].map((rate) => ({ textContent: `${rate}x`, click: () => { video.playbackRate = rate; } }));
+  const toggle = { click() { opened = !opened; if (opened && choices) loaded = true; } };
+  const context = vm.createContext({
+    autoRate: true, on: true, rate: 2, Date: { now: () => now },
+    pick: () => control ? toggle : null, visible: () => opened,
+    wait: async (ms) => { now += ms; }, live: () => {},
+  });
+  vm.runInContext(rateCode, context);
+  return {
+    video,
+    tick: () => { now += 3000; return context.applyRate(video); },
+    showControl: () => { control = true; },
+    showChoices: () => { choices = loaded = true; },
+  };
+}
+
+{
+  const p = player({ control: false });
+  await p.tick();
+  assert.equal(p.video.playbackRate, 1);
+  p.showControl();
+  await p.tick();
+  assert.equal(p.video.playbackRate, 1.5);
+  console.log('PASS 倍速按钮延迟出现后，仍可找到展开后生成的最高档');
+}
+
+{
+  const p = player({ choices: false });
+  await p.tick();
+  assert.equal(p.video.playbackRate, 1);
+  p.showChoices();
+  await p.tick();
+  assert.equal(p.video.playbackRate, 1.5);
+  console.log('PASS 首次菜单为空，档位晚出现后仍切到最高档');
+}
+
+{
+  const p = player({ speed: 2 });
+  await p.tick();
+  assert.equal(p.video.playbackRate, 1.5);
+  console.log('PASS 当前速率等于预设时，仍探测播放器自己的最高档');
+}

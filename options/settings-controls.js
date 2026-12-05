@@ -2,20 +2,59 @@
    enhance 可重复调用：模型选项随接口地址变化，重建时沿用同一个占位容器。 */
 import '../content/homework/dropdown.js';
 
+const selectValue = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
+
+function showChoices(select) {
+  const group = document.createElement('div');
+  group.className = 'settings-choices';
+  group.setAttribute('role', 'radiogroup');
+  group.setAttribute('aria-labelledby', select.getAttribute('aria-labelledby'));
+  const description = select.getAttribute('aria-describedby');
+  if (description) group.setAttribute('aria-describedby', description);
+
+  const radios = [...select.options].map((option) => {
+    const label = document.createElement('label');
+    const input = document.createElement('input');
+    input.type = 'radio';
+    input.name = select.id + '-choice';
+    input.id = select.id + '-' + option.value;
+    input.value = option.value;
+    input.checked = option.selected;
+    input.addEventListener('change', () => {
+      select.value = input.value;
+      select.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+    label.append(input, option.textContent);
+    group.append(label);
+    return input;
+  });
+  Object.defineProperty(select, 'value', {
+    get() { return selectValue.get.call(this); },
+    set(next) {
+      selectValue.set.call(this, next);
+      const current = selectValue.get.call(this);
+      for (const input of radios) input.checked = input.value === current;
+    },
+  });
+  select.after(group);
+  select.hidden = true;
+}
+
 function enhance(select) {
-  select._dd?.close();
-  let slot = select._ddSlot;
-  if (!slot) {
-    slot = document.createElement('div');
-    slot.className = 'dd settings-select';
-    select.after(slot);
-    select.hidden = true;
-    select._ddSlot = slot;
+  const items = [...select.options].map(option => ({ id: option.value, label: option.textContent }));
+  if (select._dd) {
+    select._dd.setItems(items);
+    select._dd.value = select.value;
+    select._ddSync();
+    return select._dd;
   }
-  slot.replaceChildren();
+  const slot = document.createElement('div');
+  slot.className = 'dd settings-select';
+  select.after(slot);
+  select.hidden = true;
   select._dd = HW.Dropdown.create({
     into: slot,
-    items: [...select.options].map(option => ({ id: option.value, label: option.textContent })),
+    items,
     value: select.value,
     onChange: value => {
       select.value = value;
@@ -24,51 +63,29 @@ function enhance(select) {
   });
   const trigger = slot.querySelector('button');
   trigger.id = select.id + '-trigger';
+  const description = select.getAttribute('aria-describedby');
+  if (description) trigger.setAttribute('aria-describedby', description);
   const label = document.querySelector(`label[for="${select.id}"]`);
   if (label) label.htmlFor = trigger.id;
   const syncDisabled = () => {
-    const trig = slot.querySelector('button');
-    if (!trig) return;
-    const disabled = select.matches(':disabled');
-    if (trig.disabled !== disabled) trig.disabled = disabled;
+    const disabled = select.matches(':disabled') || !select.options.length;
+    if (trigger.disabled !== disabled) trigger.disabled = disabled;
     if (disabled) select._dd.close();
   };
   select._ddSync = syncDisabled;
-  if (!select._ddWrapped) {
-    select._ddWrapped = true;
-    const value = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value');
-    Object.defineProperty(select, 'value', {
-      get() { return value.get.call(this); },
-      set(next) { value.set.call(this, next); select._dd.value = value.get.call(this); },
-    });
-    new MutationObserver(() => select._ddSync()).observe(select.closest('form') || select.parentElement, {
-      attributes: true, subtree: true, attributeFilter: ['disabled'],
-    });
-  }
+  Object.defineProperty(select, 'value', {
+    get() { return selectValue.get.call(this); },
+    set(next) { selectValue.set.call(this, next); select._dd.value = selectValue.get.call(this); },
+  });
+  new MutationObserver(syncDisabled).observe(select.closest('form') || select.parentElement, {
+    attributes: true, subtree: true, attributeFilter: ['disabled'],
+  });
   syncDisabled();
   return select._dd;
 }
 
 HW.SettingsControls = { enhance };
-for (const select of document.querySelectorAll('select')) enhance(select);
-
-/* 问号说明：点击在设置项上方展开为行内文本块，再点同一个收起；同时只展开一条。
-   不用悬浮气泡：长说明要能停留细读，行内块随页面滚动、排版与正文一致。 */
-let openHelp = null;
-const note = document.createElement('p');
-note.className = 'hw-note';
-const closeNote = () => { note.remove(); openHelp?.setAttribute('aria-expanded', 'false'); openHelp = null; };
-document.addEventListener('click', e => {
-  const el = e.target.closest('.help');
-  if (!el) return;
-  e.preventDefault(); // 问号在 label/summary 里时，不能连带勾选复选框或折叠详情
-  if (openHelp === el) return closeNote();
-  closeNote();
-  openHelp = el;
-  el.setAttribute('aria-expanded', 'true');
-  note.textContent = el.dataset.tip;
-  const anchor = el.closest('.app-field,.check-row,.field,details') || el.parentElement;
-  /* 字段内插在标签行后、控件前：问号绝对定位在字段右上角，展开说明不会移动问号 */
-  if (anchor.classList.contains('app-field')) anchor.firstElementChild.after(note);
-  else anchor.after(note);
-});
+for (const select of document.querySelectorAll('select')) {
+  if (select.hasAttribute('data-choices')) showChoices(select);
+  else enhance(select);
+}

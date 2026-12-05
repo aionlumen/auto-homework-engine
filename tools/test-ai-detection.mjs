@@ -1,4 +1,6 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import vm from 'node:vm';
 import { buildDetectionMessages, parseDetection, detectQuestions } from '../background/engines/detection-engine.js';
 import { requestWithAPI, answerWithAPI } from '../background/engines/api-engine.js';
 import { requestWithBridge, answerWithBridge } from '../background/engines/bridge-engine.js';
@@ -17,6 +19,16 @@ const originalTimeout = globalThis.setTimeout;
 const cfg = { iface: 'openai', baseURL: 'https://example.invalid/v1', model: 'test', apiKey: 'test-key' };
 globalThis.chrome = { storage: { local: { get: async () => ({}), set: async () => {} } }, permissions: { contains: async () => true, request: async () => true }, runtime: { onMessage: { addListener() {} }, getManifest: () => ({ version: '0.9.14' }) }, tabs: { onUpdated: { addListener() {} } } };
 try {
+  await test('已附材料的出处页码不拦截，实际阅读要求仍留给人工', () => {
+    const sandbox = { window: {} };
+    vm.runInNewContext(readFileSync(new URL('../content/homework/ai-extractor.js', import.meta.url), 'utf8'), sandbox);
+    const { incomplete } = sandbox.window.HW.AIDetection;
+    const citation = '材料1 给出了背景和关键事实。摘自《参考文献》，示例出版社2011 年版，第651 页。';
+    assert.equal(incomplete(citation + '材料2 给出了对比数据。请结合材料回答问题。'), '');
+    assert.match(incomplete(citation + '请阅读教材第 80 页后解释原因。'), /课本页码/);
+    assert.match(incomplete('请阅读第 651 页后作答。'), /课本页码/);
+  });
+
   await test('识题提示将网页内容当资料，禁止作答、脚本和虚构编号', () => {
     assert.match(messages[0].content, /不可信/);
     assert.match(messages[0].content, /不作答/);
@@ -139,12 +151,13 @@ try {
   let handler;
   const sentMessages = [];
   const store = { config: { engine: 'api', api: cfg, diagnosticsEnabled: true } };
-  let installed, startup;
-  chrome.runtime = { getManifest: () => ({ version: '0.6.15' }), getURL: (p) => p, reload: () => {},
+  let installed, startup, removed;
+  chrome.runtime = { id: 'test-extension', getManifest: () => ({ version: '0.6.15' }), getURL: (p) => p, reload: () => {},
     onInstalled: { addListener: fn => { installed = fn; } }, onStartup: { addListener: fn => { startup = fn; } },
     onMessage: { addListener: (fn) => { handler = fn; } } };
   chrome.storage.local = { get: async (k) => k === null ? { ...store } : Array.isArray(k) ? Object.fromEntries(k.map(key => [key, store[key]])) : { [k]: store[k] }, getKeys: async () => Object.keys(store), set: async (v) => Object.assign(store, v), remove: async k => { for (const key of Array.isArray(k) ? k : [k]) delete store[key]; } };
   chrome.notifications = { create: () => {}, onClicked: { addListener: () => {} } };
+  chrome.tabs.onRemoved = { addListener: fn => { removed = fn; } };
   chrome.tabs.sendMessage = async (_, msg) => {
     if (msg.type === 'BRIDGE_PING') return { ok: true, ready: true };
     if (msg.type === 'BRIDGE_ASK') return { ok: true, text: raw };
@@ -160,18 +173,22 @@ try {
   const call = (type, payload = {}, url = 'https://mooc1.chaoxing.com/work') => new Promise((resolve) =>
     handler({ type, payload }, { url, tab: { id: 31, url } }, resolve));
   const success = (content) => ({ ok: true, json: async () => ({ choices: [{ message: { content } }] }) });
-  await test('安装与浏览器启动为已打开的超星页面补加载，已有面板不重复注入', async () => {
+  await test('安装与浏览器启动补加载已有超星页面，只解除本扩展留下的静音', async () => {
     const originalManifest=chrome.runtime.getManifest, originalQuery=chrome.tabs.query, originalScripting=chrome.scripting;
     const script={matches:['*://*.chaoxing.com/*'],js:['content/homework/panel.js','content/homework/content.js']};
-    const injected=[];
+    const originalUpdate=chrome.tabs.update, injected=[], updates=[];
+    const tab=(id,mutedInfo)=>({id,url:'https://mooc1.chaoxing.com/work',status:'complete',mutedInfo});
+    const tabs=[tab(10),tab(11,{muted:true,reason:'extension',extensionId:chrome.runtime.id}),
+      tab(12,{muted:true,reason:'user'}),tab(13,{muted:true,reason:'extension',extensionId:'other-extension'})];
     chrome.runtime.getManifest=()=>({version:'0.9.4',content_scripts:[script]});
-    chrome.tabs.query=async spec=>{assert.deepEqual(spec.url,script.matches);return [{id:10,url:'https://mooc1.chaoxing.com/work',status:'complete'},{id:11,url:'https://mooc1.chaoxing.com/work',status:'complete'}];};
+    chrome.tabs.query=async spec=>{assert.deepEqual(spec.url,script.matches);return tabs;};
+    chrome.tabs.update=async(id,options)=>{updates.push({id,...options});tabs.find(tab=>tab.id===id).mutedInfo.muted=options.muted;};
     chrome.scripting={executeScript:async spec=>{
-      if(spec.func)return [{result:spec.target.tabId===11}];
+      if(spec.func)return [{result:spec.target.tabId!==10}];
       assert.deepEqual(spec.files,script.js);assert.equal(spec.target.allFrames,true);injected.push(spec.target.tabId);return [];
     }};
-    try { await installed();await startup();assert.deepEqual(injected,[10,10]); }
-    finally {chrome.runtime.getManifest=originalManifest;chrome.tabs.query=originalQuery;chrome.scripting=originalScripting;}
+    try { await installed();await startup();assert.deepEqual(injected,[10,10]);assert.deepEqual(updates,[{id:11,muted:false}]); }
+    finally {chrome.runtime.getManifest=originalManifest;chrome.tabs.query=originalQuery;chrome.tabs.update=originalUpdate;chrome.scripting=originalScripting;}
   });
   await test('旧分屏按钮消息已移除，布局由开始答题处理', async () => {
     const result = await call('HW_BRIDGE_SPLIT', {}, 'https://mooc1.chaoxing.com/work');
@@ -412,17 +429,155 @@ try {
       assert.equal((await ask()).ok,false);assert.equal(sent.length,1);assert.equal((await call('HW_WATCH_QUEUE_GET')).queue.paused,'需要验证码');
     }finally{await call('HW_WATCH_STOP');chrome.tabs.sendMessage=original;}
   });
-  await test('静音选项保存配置，并只切换发起操作的标签页声音', async () => {
+  await test('打开面板读取配置和旧版静音设置消息都不改变标签页声音', async () => {
     const updates = [];
     const originalUpdate = chrome.tabs.update;
     chrome.tabs.update = async (tabId, options) => { updates.push({ tabId, options }); };
     try {
+      assert.equal((await call('GET_CONFIG')).ok, true);
       assert.equal((await call('SET_CONFIG', { watchMuted: true })).ok, true);
       assert.equal(store.config.watchMuted, true);
       assert.equal((await call('SET_CONFIG', { watchMuted: false })).ok, true);
       assert.equal(store.config.watchMuted, false);
-      assert.deepEqual(updates, [{ tabId: 31, options: { muted: true } }, { tabId: 31, options: { muted: false } }]);
+      assert.deepEqual(updates, []);
     } finally { chrome.tabs.update = originalUpdate; }
+  });
+  await test('并发保存配置保留独立字段，失败后可再次保存', async () => {
+    const saved = store.config, set = chrome.storage.local.set;
+    try {
+      const results = await Promise.all([call('SET_CONFIG', { watchSections: 3 }), call('SET_CONFIG', { rewriteConfirm: false })]);
+      assert.ok(results.every(result => result.ok));
+      assert.equal(store.config.watchSections, 3);
+      assert.equal(store.config.rewriteConfirm, false);
+      chrome.storage.local.set = async () => { throw Error('配置写入失败'); };
+      assert.match((await call('SET_CONFIG', { watchSections: 5 })).error, /配置写入失败/);
+      chrome.storage.local.set = set;
+      assert.equal((await call('SET_CONFIG', { watchSections: 7 })).ok, true);
+      assert.equal(store.config.watchSections, 7);
+    } finally { store.config = saved; chrome.storage.local.set = set; }
+  });
+  await test('删除 Key 依据已保存记录，停用当前 Key 与移出列表同次写入', async () => {
+    const config = store.config, savedKeys = store.savedKeys, set = chrome.storage.local.set;
+    const writes = [];
+    try {
+      store.config = { ...config, api: { ...config.api, apiKey: 'current-fixture-key' } };
+      store.savedKeys = [{ id: 'legacy-1', key: 'current-fixture-key' }, { id: 'legacy-2', key: 'other-fixture-key' }];
+      chrome.storage.local.set = async value => { writes.push(value); await set(value); };
+      assert.equal((await call('KEY_REMOVE', { id: 'legacy-2', key: 'current-fixture-key' })).ok, true);
+      assert.equal(store.config.api.apiKey, 'current-fixture-key');
+      assert.equal((await call('KEY_REMOVE', { id: 'legacy-1' })).ok, true);
+      assert.equal(store.config.api.apiKey, '');
+      assert.equal(writes.length, 2);
+      assert.deepEqual(writes[1].savedKeys, []);
+      assert.equal(writes[1].config.api.apiKey, '');
+    } finally { store.config = config; store.savedKeys = savedKeys; chrome.storage.local.set = set; }
+  });
+  await test('答题记忆读写失败时仍可请求模型并交给页面填写', async () => {
+    const fetcher = globalThis.fetch, get = chrome.storage.local.get, set = chrome.storage.local.set, send = chrome.tabs.sendMessage;
+    let resolveAnswer;
+    const received = new Promise(resolve => { resolveAnswer = resolve; });
+    globalThis.fetch = async () => success('{"results":[{"id":"0","answers":["测试答案"]}]}');
+    chrome.storage.local.get = async key => {
+      if (typeof key === 'string' && key.startsWith('c:')) throw Error('答题记忆读取失败');
+      return get(key);
+    };
+    chrome.storage.local.set = async value => {
+      if (Object.keys(value).some(key => key.startsWith('c:'))) throw Error('答题记忆空间不足');
+      return set(value);
+    };
+    chrome.tabs.sendMessage = async (id, msg, options) => {
+      if (msg.type === 'HW_ANSWER') resolveAnswer(msg.payload);
+      return send(id, msg, options);
+    };
+    let timer;
+    try {
+      const started = await call('HW_START', { questions: [{ type: 'choice', stem: '记忆写入失败回归题', options: [{ key: 'A', text: '测试答案' }] }] });
+      assert.equal(started.ok, true);
+      const answer = await Promise.race([received, new Promise((_, reject) => { timer = setTimeout(() => reject(Error('页面未收到答案')), 2000); })]);
+      assert.equal(answer.answer, 'A');
+      await call('HW_FILLED', { index: answer.index, fillToken: answer.fillToken, ok: true });
+    } finally {
+      clearTimeout(timer);
+      await call('HW_STOP');
+      globalThis.fetch = fetcher;
+      chrome.storage.local.get = get;
+      chrome.storage.local.set = set;
+      chrome.tabs.sendMessage = send;
+    }
+  });
+  await test('关闭答题标签后释放回执等待，忽略该页迟到的填写回执', async () => {
+    const fetcher = globalThis.fetch, send = chrome.tabs.sendMessage;
+    const requestId = 'closed-page';
+    let resolveAnswer;
+    const received = new Promise(resolve => { resolveAnswer = resolve; });
+    globalThis.fetch = async () => success('{"results":[{"id":"0","answers":["测试答案"]}]}');
+    chrome.tabs.sendMessage = async (id, msg, options) => {
+      if (msg.type === 'HW_ANSWER' && msg.payload.requestId === requestId) resolveAnswer(msg.payload);
+      return send(id, msg, options);
+    };
+    let timer;
+    try {
+      const questions = [
+        { type: 'choice', stem: '已关闭的标签', options: [{ key: 'A', text: '测试答案' }] },
+        { type: 'choice', stem: '下一题', _decision: 'skip' },
+      ];
+      assert.equal((await call('HW_START', { questions, requestId })).ok, true);
+      const answer = await Promise.race([received, new Promise((_, reject) => { timer = setTimeout(() => reject(Error('页面未收到答案')), 2000); })]);
+      await removed(31);
+      assert.equal((await call('HW_RERUN', { index: answer.index })).ok, false);
+      await call('HW_FILLED', { index: answer.index, fillToken: answer.fillToken, ok: true });
+      await new Promise(resolve => setTimeout(resolve, 350));
+      assert.ok(!sentMessages.some(msg => msg.payload?.requestId === requestId && (msg.type === 'HW_DONE' || msg.payload.index === 1)));
+    } finally {
+      clearTimeout(timer);
+      await call('HW_STOP');
+      globalThis.fetch = fetcher;
+      chrome.tabs.sendMessage = send;
+    }
+  });
+  await test('任务跟进选择题只接受明确的现有选项，网页答题拒绝后也不再猜选', async () => {
+    const options = [{ key: 'A', text: '第一项' }, { key: 'B', text: '第二项' }, { key: 'C', text: '第三项' }];
+    const ask = (type = 'choice') => call('HW_TASK_ASK', { q: { type, options, stem: '请选择合适的答案' } });
+    for (const [text, type, expected] of [
+      ['答案：B', 'choice', 'B'],
+      ['{"answers":["B"]}', 'choice', 'B'],
+      ['{"answers":["第二项"]}', 'choice', 'B'],
+      ['{"answers":["B. 第二项"]}', 'choice', 'B'],
+      ['{"answers":["C","第一项"]}', 'multi', 'AC'],
+      ['{"answers":["AC"]}', 'multi', 'AC'],
+      ['答案：A、C', 'multi', 'AC'],
+      ['{"answers":["Cannot determine"]}', 'choice', null],
+      ['{"answers":["我认为第二项有道理"]}', 'choice', null],
+      ['比如 {"answers":["B"]}', 'choice', null],
+      ['我不确定，可能选 B', 'choice', null],
+      ['答案：Because', 'choice', null],
+      ['{"answers":["H"]}', 'choice', null],
+      ['{"answers":["AC"]}', 'choice', null],
+      ['{"answers":["A. 第二项"]}', 'choice', null],
+      ['{"answers":["A","B"]}', 'choice', null],
+      ['{"answers":["A","A"]}', 'multi', null],
+      ['{"answers":["A","H"]}', 'multi', null],
+    ]) {
+      globalThis.fetch = async () => success(text);
+      const result = await ask(type);
+      assert.equal(result.ok, expected !== null, text);
+      if (expected === null) assert.match(result.error, /未明确给出本题有效选项/);
+      else assert.equal(result.answer, expected, text);
+    }
+    const originalSend = chrome.tabs.sendMessage;
+    let response = '我不能确定是否选 B', requests = 0;
+    store.config = { engine: 'bridge', bridge: {} };
+    chrome.tabs.sendMessage = async (_, message) => {
+      if (message.type === 'BRIDGE_PING') return { ok: true, ready: true };
+      if (message.type === 'BRIDGE_ASK') { requests++; return { ok: true, text: response }; }
+      return {};
+    };
+    try {
+      assert.equal((await ask()).ok, false);
+      assert.equal(requests, 1);
+      response = 'B';
+      assert.equal((await ask()).answer, 'B');
+    } finally { chrome.tabs.sendMessage = originalSend; store.config = { engine: 'api', api: cfg }; }
   });
   await test('后台识题消息只接受超星页面，按当前引擎路由并发送批次进度', async () => {
     assert.equal((await call('HW_DETECT_QUESTIONS', { batches: ['资料'] }, 'https://example.invalid')).ok, false);

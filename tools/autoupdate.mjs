@@ -139,8 +139,11 @@ async function fetchSnapshot({ root, fetchImpl, targetRevision, force, log, onPr
     checksums = new Map(entries.map((f) => [f.name, { type: 'sha256', value: f.hash.replace(/^sha256-/, '') }]));
   } catch {
     const tree = await apiJson(`${API}/git/trees/${revision}?recursive=1`, fetchImpl, deadline);
-    files = tree.tree.filter((x) => x.type === 'blob' && isPayload(x.path)).map((x) => x.path);
-    checksums = new Map(tree.tree.filter((x) => x.type === 'blob').map((x) => [x.path, { type: 'git', value: x.sha }]));
+    if (tree.truncated) throw new Error('固定提交的 GitHub 文件树不完整');
+    const entries = tree.tree.filter((entry) => entry.type === 'blob' && isPayload(entry.path));
+    if (entries.some((entry) => !/^[0-9a-f]{40}$/.test(entry.sha || ''))) throw new Error('固定提交的 GitHub 文件缺少摘要');
+    files = entries.map((entry) => entry.path);
+    checksums = new Map(entries.map((entry) => [entry.path, { type: 'git', value: entry.sha }]));
   }
   if (!files.includes('manifest.json')) throw new Error('固定提交的文件清单缺少 manifest.json');
 
@@ -241,7 +244,7 @@ export async function syncOnce({
     fs.writeFileSync(path.join(root, LIST), JSON.stringify(files, null, 2));
     if (!transactional) fs.writeFileSync(path.join(root, 'hot-reload.json'), JSON.stringify({ t: Date.now() }));
     rmrf(stage);
-    log(`已更新并验证到 v${latest}（提交 ${revision.slice(0, 8)}），请刷新作业页面(F5)`);
+    log(`已更新到 v${latest}（提交 ${revision.slice(0, 8)}），请刷新作业页面(F5)`);
     return { ok: true, updated: true, current, latest, revision, files, removed };
   } catch (e) {
     rmrf(stage);
@@ -340,13 +343,15 @@ export async function runUpdateTransaction({
   const backupName = `.update-backup-${transactionId}`;
   const backup = path.join(root, backupName);
   let baseVersion = '';
+  let settingsReady = false;
   let state = { ok: true, transactionId, extensionId, attempt: 0, phase: 'checking' };
   const save = () => writeJson(root, stateFile, state);
   const confirmCandidate = async (candidate) => {
     state = { ...state, ...candidate, phase: 'awaiting_health', settingsReady: false };
     save();
     await pulseReload(root);
-    if (await waitForHealth(root, transactionId, candidate, extensionId, confirmImpl)) return true;
+    settingsReady = await waitForHealth(root, transactionId, candidate, extensionId, confirmImpl);
+    if (settingsReady) return true;
     /* 收不到健康回执时先看磁盘：manifest 已经是新版，说明文件替换本身成功了，
        只是浏览器没自动重载。这种情况绝不回滚——回滚会把刚更新的新版又打回旧版，
        用户看到的现象就是"更新成功后又变回去、还得重新下载"。 */
@@ -405,7 +410,7 @@ export async function runUpdateTransaction({
       return state;
     }
     if (result.ok && result.updated) {
-      state = { ...state, ...result, phase: 'complete', settingsReady: true };
+      state = { ...state, ...result, phase: 'complete', settingsReady };
       save();
       rmrf(backup);
       return state;
@@ -420,7 +425,7 @@ export async function runUpdateTransaction({
     save();
     result = await syncOnce({ root, fetchImpl, log, targetRevision: revision, force: true, attempt: 2, beforeApply, confirmCandidate, onProgress: reportProgress });
     if (result.ok && result.updated) {
-      state = { ...state, ...result, phase: 'complete', settingsReady: true };
+      state = { ...state, ...result, phase: 'complete', settingsReady };
       save();
       rmrf(backup);
       return state;

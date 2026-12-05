@@ -16,13 +16,12 @@ const DEFAULT_CONFIG = {
   subjMode: 'ask', // 简答题策略：ask=每次弹窗询问 | keep=保留跳过 | rewrite=清空重写
   watchRate: 'auto', // 刷课倍速：'auto' 跟播放器菜单最高档 | '1'/'1.25'/'1.5'/'2' 固定档
   watchSections: 0, // 每门课从第一节起连续处理几节（0 = 整门课程）；设置页可改，面板不再写死 4
-  watchMuted: true, // 保持原有刷课默认静音；面板可取消
   autoUpdate: true, // 后台定时检查，空闲时自动装新版（刷课中不打断）；设置页可关
   panelMode: 'homework', // API 面板：写题 / 刷课
   diagnosticsEnabled: false, // 用户打开诊断记录开关后才采集和写入新异常
   rewriteConfirm: true, // 单题重问时新答案与页面已填不同，先提示再点一次才覆盖
   taskGrab: false, // 旧开关，保留兼容
-  taskGrabMode: 'off', // 抢答题：off 不处理 | grab 只抢 | blank 只答填空 | text 只答非填空 | all 全答
+  taskGrabMode: 'blank', // 抢答题：blank 只答填空 | off 不处理
   ignoreIncomplete: false, // 忽略「题干信息不全」检查：所有题都写（抢答题除外）
   taskHostMin: 1, // 任务托管刷新间隔（分钟），只在托管中生效
   taskHostEnd: 45, // 任务托管总时长（分钟，0 = 只跑一轮）
@@ -247,8 +246,7 @@ async function detectPage(payload, sender) {
 /* 暂停当前队列（风控/多次失败共用），发通知 + 面板红字 */
 function pauseRun(tabId, reason) {
   const pausedRun = run;
-  if (pausedRun) pausedRun.cancelled = true;
-  pausedRun?.batchQueue?.stop();
+  cancelRun(pausedRun);
   const item = pausedRun?.items.find(i => i.status === 'failed');
   const question = item?.q && [item.q.stem, ...(item.q.options || []).map(option => `${option.key}. ${option.text}`)].join('\n');
   recordIssue({ stage: '答题失败', message: item?.error || reason, question, answer: item?.raw || item?.answer?.answer, url: pausedRun?.sourceUrl }, { tab: { id: tabId }, frameId: pausedRun?.frameId })
@@ -261,7 +259,8 @@ function pauseRun(tabId, reason) {
 }
 
 function deepMerge(base, patch) {
-  for (const k in patch) {
+  for (const k of Object.keys(patch)) {
+    if (k === '__proto__' || k === 'prototype' || k === 'constructor') continue;
     base[k] = patch[k] && typeof patch[k] === 'object' && !Array.isArray(patch[k]) ? deepMerge(base[k] ?? {}, patch[k]) : patch[k];
   }
   return base;
@@ -270,6 +269,13 @@ function deepMerge(base, patch) {
 async function getConfig() {
   const { config } = await chrome.storage.local.get('config');
   return deepMerge(structuredClone(DEFAULT_CONFIG), config || {});
+}
+
+let configWrites = Promise.resolve();
+function writeConfig(operation) {
+  const write = configWrites.then(operation);
+  configWrites = write.catch(() => {});
+  return write;
 }
 
 function sendTab(tabId, msg, frameId) {
@@ -397,14 +403,31 @@ function nativeRequest(message, timeoutMs = 15000) {
   });
 }
 
+let updateStart;
+let updateIdWrites = Promise.resolve();
+function writeUpdateId(action) {
+  const result = updateIdWrites.then(action);
+  updateIdWrites = result.catch(() => {});
+  return result;
+}
+
+function clearUpdateId(transactionId) {
+  return writeUpdateId(async () => {
+    const current = await chrome.storage.local.get('updateTransactionId');
+    if (current.updateTransactionId === transactionId) await chrome.storage.local.remove(['updateTransactionId']);
+  });
+}
+
 function runUpdateViaHost() {
-  const transactionId = crypto.randomUUID();
-  return chrome.storage.local.set({ updateTransactionId: transactionId })
-    .then(() => nativeRequest({ type: 'run_update', transactionId }, 15000))
-    .then(async (result) => {
-      if (!result?.started) await chrome.storage.local.remove(['updateTransactionId']);
-      return { ...result, transactionId };
-    });
+  if (!updateStart) updateStart = (async () => {
+    const requested = crypto.randomUUID();
+    const result = await nativeRequest({ type: 'run_update', transactionId: requested }, 15000);
+    if (!result?.ok || !result.started) return result;
+    const transactionId = result.transactionId || requested;
+    await writeUpdateId(() => chrome.storage.local.set({ updateTransactionId: transactionId }));
+    return { ...result, transactionId };
+  })().finally(() => { updateStart = null; });
+  return updateStart;
 }
 
 function updateStatus(transactionId) {
@@ -426,7 +449,7 @@ async function confirmUpdatePage(transactionId, sender) {
     revision: state.revision, settingsReady: true,
   }, 10000);
   if (ack?.accepted) {
-    await chrome.storage.local.remove(['updateTransactionId']);
+    await clearUpdateId(transactionId);
     return { ok: true, accepted: true };
   }
   return ack;
@@ -441,6 +464,10 @@ async function openUpdateHealthPage() {
     if (!updateTransactionId) return;
     const result = await updateStatus(updateTransactionId);
     const state = result?.state;
+    if (state?.transactionId === updateTransactionId && ['confirmed', 'complete', 'failed', 'rolled_back', 'recovery_required'].includes(state.phase)) {
+      await clearUpdateId(updateTransactionId);
+      return;
+    }
     if (!result?.ok || state?.phase !== 'awaiting_health' || state.latest !== chrome.runtime.getManifest().version) return;
     const url = chrome.runtime.getURL(`settings.html?updateHealth=${encodeURIComponent(updateTransactionId)}#upd`);
     const existing = await chrome.tabs.query({ url: chrome.runtime.getURL('settings.html') + '*' });
@@ -468,10 +495,10 @@ async function autoUpdateTick() {
     if (!r?.ok || !r.hasUpdate) return;
     const occupied = () => analyzingCount > 0 || detectingTabs.size > 0 ||
       (run && !run.cancelled && run.items.some(item => ['queued', 'asking', 'answered'].includes(item.status)));
-    const q = await loadQueue();
-    if (q || occupied()) return;
+    const queueBusy = async () => (await loadQueue()) || (await chrome.storage.local.get('hwTaskState')).hwTaskState?.active;
+    if (await queueBusy() || occupied()) return;
     await chrome.storage.local.set({ pendingAutoUpdate: r.latest });
-    if (occupied() || await loadQueue()) {
+    if (await queueBusy() || occupied()) {
       await chrome.storage.local.remove(['pendingAutoUpdate']);
       return;
     }
@@ -501,26 +528,36 @@ function diagUpdateHost() {
     : { ok: false, stage: 'connect', error: r?.error || '宿主返回异常' });
 }
 
-/* 缓存键带模型标识：换模型后不再复用旧模型留下的答案（v4 顺带作废旧缓存）。 */
+/* 缓存键带模型标识：换模型后不再复用旧模型留下的答案（v4 顺带作废旧缓存）。
+   v5：题图现在带分组标签 {label,data}，键里只取图片数据本身，标签变化不算换题。 */
+const imageDataOf = (images) => (images || []).map((x) => (typeof x === 'string' ? x : x?.data)).filter(Boolean);
 function cacheKeyOf(q, salt = 'auto') {
-  return hashKey(JSON.stringify({ v: 4, m: salt, t: q.type, s: q.stem, o: (q.options || []).map((x) => x.text), b: q.blanks || 0, d: q.slotOptions || [], images: q._images || [] }));
+  return hashKey(JSON.stringify({ v: 5, m: salt, t: q.type, s: q.stem, o: (q.options || []).map((x) => x.text), b: q.blanks || 0, d: q.slotOptions || [], images: imageDataOf(q._images) }));
 }
 async function cached(key) {
-  const o = await chrome.storage.local.get('c:' + key);
+  const o = await chrome.storage.local.get('c:' + key).catch(() => ({}));
   return o['c:' + key] || null;
 }
 function cacheSet(key, val) {
-  return chrome.storage.local.set({ ['c:' + key]: val });
+  // 答题记忆写入失败时，仍把已经取得的答案交给页面填写。
+  return chrome.storage.local.set({ ['c:' + key]: val }).catch(() => {});
 }
 
 async function fillAnswer(activeRun, index, payload) {
   const item = activeRun.items[index];
   item.fillToken = crypto.randomUUID();
   item.status = 'answered';
-  sendTab(activeRun.tabId, { type: 'HW_ANSWER', payload: { ...payload, index, fillToken: item.fillToken, requestId: activeRun.requestId, forceAsk: item.q._refresh === true } }, activeRun.frameId);
-  const deadline = Date.now() + 30000;
-  while (item.status === 'answered' && !activeRun.cancelled && run === activeRun && Date.now() < deadline) {
-    await new Promise(resolve => setTimeout(resolve, 50));
+  let timer;
+  const acknowledged = new Promise(resolve => {
+    activeRun.pendingFill = { item, resolve };
+    timer = setTimeout(resolve, 30000);
+  });
+  try {
+    sendTab(activeRun.tabId, { type: 'HW_ANSWER', payload: { ...payload, index, fillToken: item.fillToken, requestId: activeRun.requestId, forceAsk: item.q._refresh === true } }, activeRun.frameId);
+    await acknowledged;
+  } finally {
+    clearTimeout(timer);
+    delete activeRun.pendingFill;
   }
   if (activeRun.cancelled || run !== activeRun) return false;
   if (item.status === 'answered') {
@@ -536,8 +573,15 @@ async function fillAnswer(activeRun, index, payload) {
   return item.status === 'filled' || item.status === 'failed';
 }
 
+function cancelRun(activeRun) {
+  if (!activeRun) return;
+  activeRun.cancelled = true;
+  activeRun.batchQueue?.stop();
+  activeRun.pendingFill?.resolve();
+}
+
 async function startRun(questions, tabId, sourceUrl, auto = false, requestId, frameId) {
-  if (run) { run.cancelled = true; run.batchQueue?.stop(); }
+  cancelRun(run);
   const activeRun = { tabId, sourceUrl, requestId, frameId, engine: null, provider: null, auto: false, cancelled: false,
     items: questions.map((q) => ({ q, status: 'queued', answer: null, error: null })) };
   run = activeRun;
@@ -797,25 +841,52 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         try {
           const cfg = await getConfig();
           if (cfg.engine === 'api' && !cfg.api?.apiKey) throw new Error('请先填写 API Key');
+          const type = q.type || 'choice';
           const r = await askEngine(cfg, {
-            type: q.type || 'choice', stem: q.stem.slice(0, 12000),
+            type, stem: q.stem.slice(0, 12000),
+            strictTaskChoices: type === 'choice' || type === 'multi',
             options: Array.isArray(q.options) ? q.options.slice(0, 8) : [], blanks: Number(q.blanks) || 0,
           });
           sendResponse({ ok: true, answer: r?.answer || '', raw: r?.raw || '' });
         } catch (e) {
-          /* 明确给了 {"answers":["B"]} 却过不了严格校验时，字母就是答案本身，直接采用 */
           const preview = String(e.answerPreview || '');
-          const hit = /"answers"\s*:\s*\[([^\]]*)\]/.exec(preview);
-          const letters = hit ? [...new Set((hit[1].match(/[A-Ha-h]/g) || []).map((c) => c.toUpperCase()))].sort().join('') : '';
-          if (letters && /^(choice|multi|judge)$/.test(q.type || '')) return sendResponse({ ok: true, answer: letters, raw: preview.slice(0, 200) });
           sendResponse({ ok: false, error: String(e.message || e), raw: preview.slice(0, 400) });
         }
+      } else if (type === 'HW_TASK_CONTEXT') {
+        sendResponse({ ok: tabId != null, tabId });
       } else if (type === 'HW_TASK_SCAN') {
-        /* 就地重新识别：扫当前标签所有框架（任务列表在 mobilelearn 的 iframe 里） */
+        /* 先通过课程页的「任务」刷新列表，再扫描当前标签的框架。 */
         try {
           /* 扫“发这条消息的页面”，而不是当前活跃标签：多窗口/多标签时活跃页可能不是你在看的那页 */
           const tab = sender.tab;
           if (!tab?.id) return sendResponse({ ok: false, error: '找不到当前标签页' });
+          if (/\/mycourse\/stu(?:[?#]|$)/.test(sender.url || tab.url || '')) {
+            const { hwTaskState } = await chrome.storage.local.get('hwTaskState');
+            if (hwTaskState?.active && hwTaskState.ownerTabId != null && hwTaskState.ownerTabId !== tab.id) {
+              return sendResponse({ ok: false, error: '请在正在托管的标签页刷新任务' });
+            }
+            const [{ result: error }] = await chrome.scripting.executeScript({
+              target: { tabId: tab.id },
+              func: () => {
+                const link = [...document.querySelectorAll('a[data-url]')].find((a) => a.innerText.trim() === '任务');
+                if (!link) return '当前课程页找不到「任务」入口';
+                return new Promise((resolve) => {
+                  const finish = (message) => {
+                    clearTimeout(timer);
+                    document.removeEventListener('load', onLoad, true);
+                    resolve(message);
+                  };
+                  const onLoad = ({ target }) => {
+                    if (target.id === 'frame_content-hd' && /\/page\/active\/stuActiveList(?:[?#]|$)/.test(target.src)) finish('');
+                  };
+                  const timer = setTimeout(() => finish('任务列表加载超时，请重试'), 10000);
+                  document.addEventListener('load', onLoad, true);
+                  link.click();
+                });
+              },
+            });
+            if (error) return sendResponse({ ok: false, error });
+          }
           const frames = await chrome.scripting.executeScript({
             target: { tabId: tab.id, allFrames: true },
             func: () => ({
@@ -845,6 +916,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           }
           const stored = await chrome.storage.local.get('hwTaskState');
           const st = stored.hwTaskState || { active: false, round: 0, permanent: {} };
+          if (st.active && st.ownerTabId != null && st.ownerTabId !== tab.id) return sendResponse({ ok: false, error: '请在正在托管的标签页刷新任务' });
           /* 换课程/换账号：任务 id 所有学生共用，靠 cpi 认人；没 identity 的旧记录证明不了归属，清一次 */
           const hasOld = Object.keys(st.permanent || {}).length > 0;
           if (ident && hasOld && (!st.identity || st.identity !== ident)) {
@@ -864,33 +936,44 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         /* 任务页自己会把导航顶回去（如投票详情），用 tabs.update 强制回列表 */
         const u = String(payload?.url || '');
         if (!/^https:\/\/mobilelearn\.chaoxing\.com\//.test(u) || !sender.tab?.id) return sendResponse({ ok: false });
-        await chrome.tabs.update(sender.tab.id, { url: u }).catch(() => {});
+        await chrome.tabs.update(sender.tab.id, { url: u });
         sendResponse({ ok: true });
       } else if (type === 'HW_TASK_OPEN') {
         /* 打开任务列表页，托管由 content/course/task-follow.js 在列表页里跑 */
-        const p = payload || {};
+        const { state, ...p } = payload;
         const u = new URL('https://mobilelearn.chaoxing.com/page/active/stuActiveList');
         for (const [k, v] of Object.entries(p)) if (v) u.searchParams.set(k, String(v));
         if (!u.searchParams.get('fid')) u.searchParams.set('fid', '270');
-        const tab = await chrome.tabs.create({ url: u.href, active: true });
+        const tab = await chrome.tabs.create({ url: state ? 'about:blank' : u.href, active: true });
+        if (state) {
+          try {
+            await chrome.storage.local.set({ hwTaskState: { ...state, ownerTabId: tab.id } });
+            await chrome.tabs.update(tab.id, { url: u.href });
+          } catch (e) {
+            const { hwTaskState } = await chrome.storage.local.get('hwTaskState');
+            if (hwTaskState?.ownerTabId === tab.id) await chrome.storage.local.set({ hwTaskState: { ...hwTaskState, active: false } });
+            await chrome.tabs.remove(tab.id).catch(() => {});
+            throw e;
+          }
+        }
         sendResponse({ ok: true, tabId: tab.id });
       } else if (type === 'GET_CONFIG') {
         sendResponse({ ok: true, config: await getConfig() });
       } else if (type === 'SET_CONFIG') {
-        const next = deepMerge(await getConfig(), payload);
-        await chrome.storage.local.set({ config: next });
-        if (payload.watchRate != null) {
-          const q = await loadQueue();
-          if (q && q.tabId === tabId) {
-            q.autoRate = next.watchRate === 'auto';
-            q.rate = q.autoRate ? 2 : Number(next.watchRate) || 2;
-            await saveQueue(q);
+        const config = await writeConfig(async () => {
+          const next = deepMerge(await getConfig(), payload);
+          await chrome.storage.local.set({ config: next });
+          if (payload.watchRate != null) {
+            const q = await loadQueue();
+            if (q && q.tabId === tabId) {
+              q.autoRate = next.watchRate === 'auto';
+              q.rate = q.autoRate ? 2 : Number(next.watchRate) || 2;
+              await saveQueue(q);
+            }
           }
-        }
-        if (typeof payload.watchMuted === 'boolean' && tabId != null) {
-          await chrome.tabs.update(tabId, { muted: payload.watchMuted });
-        }
-        sendResponse({ ok: true, config: next });
+          return next;
+        });
+        sendResponse({ ok: true, config });
       } else if (type === 'CHECK_UPDATE') {
         sendResponse(await checkUpdate(payload.force, payload.cacheOnly));
       } else if (type === 'HW_RUN_UPDATE') {
@@ -910,6 +993,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       } else if (type === 'HW_FILLED') {
         const it = run?.items[payload.index];
         if (!it || it.status !== 'answered' || run.tabId !== tabId || (run.frameId != null && sender.frameId !== run.frameId) || (it.fillToken && payload.fillToken !== it.fillToken) || run.cancelled) return sendResponse({ ok: true });
+        if (run.pendingFill?.item === it) run.pendingFill.resolve();
         if (payload.ok) {
           it.status = 'filled';
           return sendResponse({ ok: true });
@@ -1161,35 +1245,43 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         } catch (e) {
           return sendResponse({ ok: false, error: '接口自动识别失败：' + String(e.message || e).slice(0, 100) });
         }
-        const o = await chrome.storage.local.get('savedKeys');
-        let list = (o.savedKeys || []).filter((r) => r.key !== key);
-        list.unshift({ id: 'k' + Date.now(), key, iface: detected.iface, baseURL: detected.baseURL, model: detected.model, savedAt: Date.now() });
-        list = list.slice(0, 10);
-        const next = deepMerge(await getConfig(), { api: { apiKey: key, iface: detected.iface, baseURL: detected.baseURL, model: detected.model } });
-        await chrome.storage.local.set({ savedKeys: list, config: next });
+        const list = await writeConfig(async () => {
+          const o = await chrome.storage.local.get('savedKeys');
+          const rows = (o.savedKeys || []).filter(r => r.key !== key);
+          rows.unshift({ id: 'k' + crypto.randomUUID(), key, ...detected, savedAt: Date.now() });
+          const savedKeys = rows.slice(0, 10);
+          const config = deepMerge(await getConfig(), { api: { apiKey: key, ...detected } });
+          await chrome.storage.local.set({ savedKeys, config });
+          return savedKeys;
+        });
         sendResponse({ ok: true, list, detected: { iface: detected.iface, baseURL: detected.baseURL, model: detected.model } });
       } else if (type === 'KEY_LIST') {
         const o = await chrome.storage.local.get('savedKeys');
         sendResponse({ ok: true, list: o.savedKeys || [] });
       } else if (type === 'KEY_USE') {
-        const o = await chrome.storage.local.get('savedKeys');
-        const rec = (o.savedKeys || []).find((r) => r.id === payload.id);
-        if (!rec) return sendResponse({ ok: false, error: '该记录已被删除' });
-        const next = deepMerge(await getConfig(), { api: { apiKey: rec.key, iface: rec.iface || 'openai', baseURL: rec.baseURL, model: rec.model } });
-        await chrome.storage.local.set({ config: next });
-        sendResponse({ ok: true });
+        sendResponse(await writeConfig(async () => {
+          const o = await chrome.storage.local.get('savedKeys');
+          const rec = (o.savedKeys || []).find(r => r.id === payload.id);
+          if (!rec) return { ok: false, error: '该记录已被删除' };
+          const config = deepMerge(await getConfig(), { api: { apiKey: rec.key, iface: rec.iface || 'openai', baseURL: rec.baseURL, model: rec.model } });
+          await chrome.storage.local.set({ config });
+          return { ok: true };
+        }));
       } else if (type === 'KEY_REMOVE') {
-        const o = await chrome.storage.local.get(['savedKeys']);
-        const list = (o.savedKeys || []).filter((r) => r.id !== payload.id);
-        await chrome.storage.local.set({ savedKeys: list });
-        const cfg = await getConfig();
-        if (payload.key && cfg.api?.apiKey === payload.key) {
-          // 删除的是正在使用的 Key：一并停用
-          await chrome.storage.local.set({ config: deepMerge(cfg, { api: { apiKey: '' } }) });
-        }
+        const list = await writeConfig(async () => {
+          const { savedKeys = [] } = await chrome.storage.local.get('savedKeys');
+          const removed = savedKeys.find(r => r.id === payload.id);
+          if (!removed) return savedKeys;
+          const list = savedKeys.filter(r => r.id !== payload.id);
+          const config = await getConfig();
+          const current = config.api?.apiKey === removed.key;
+          if (current) config.api.apiKey = '';
+          await chrome.storage.local.set(current ? { savedKeys: list, config } : { savedKeys: list });
+          return list;
+        });
         sendResponse({ ok: true, list });
       } else if (type === 'HW_STOP') {
-        if (run?.tabId === tabId) { run.cancelled = true; run.batchQueue?.stop(); }
+        if (run?.tabId === tabId) cancelRun(run);
         const detection = detectingTabs.get(tabId);
         if (detection) detection.cancelled = true;
         sendResponse({ ok: true });
@@ -1224,6 +1316,10 @@ async function injectOpenHomeworkTabs(loadedTab) {
   const tabs = loadedTab ? [loadedTab] : await chrome.tabs.query({ url: script.matches });
   for (const tab of tabs) {
     if (tab.id == null || !/^https?:\/\/(?:[a-z0-9-]+\.)*chaoxing\.com\//i.test(tab.url || '')) continue;
+    const mute = tab.mutedInfo;
+    if (mute?.muted && mute.reason === 'extension' && mute.extensionId === chrome.runtime.id) {
+      await chrome.tabs.update(tab.id, { muted: false }).catch(() => {});
+    }
     if (tab.status === 'loading') { pendingPanelTabs.add(tab.id); continue; }
     if (!panelInjections.has(tab.id)) {
       const task = (async () => {
@@ -1247,6 +1343,19 @@ async function injectOpenHomeworkTabs(loadedTab) {
 }
 chrome.tabs.onUpdated.addListener((tabId, changeInfo, tab) => {
   if (changeInfo.status === 'complete' && pendingPanelTabs.delete(tabId)) return injectOpenHomeworkTabs({ ...tab, id: tabId }).catch(() => {});
+});
+chrome.tabs.onRemoved?.addListener(async tabId => {
+  pendingPanelTabs.delete(tabId);
+  if (run?.tabId === tabId) {
+    cancelRun(run);
+    run = null;
+  }
+  const detection = detectingTabs.get(tabId);
+  if (detection) detection.cancelled = true;
+  const { hwTaskState } = await chrome.storage.local.get('hwTaskState');
+  if (hwTaskState?.active && hwTaskState.ownerTabId === tabId) {
+    await chrome.storage.local.set({ hwTaskState: { ...hwTaskState, active: false } });
+  }
 });
 chrome.runtime.onInstalled?.addListener(() => injectOpenHomeworkTabs().catch(() => {}));
 chrome.runtime.onStartup?.addListener(() => injectOpenHomeworkTabs().catch(() => {}));

@@ -73,3 +73,19 @@ try {
   }
 } finally { globalThis.fetch = oldFetch; }
 console.log('batch contract checks passed');
+
+/* 多图分组（第 6 题那种每选项 2 张）：批量路径必须接受 {label,data}，不能报「图片数据无效」。 */
+{
+  const png = 'data:image/png;base64,iVBORw0KGgo=';
+  const q6 = { type: 'choice', stem: '设随机变量X服从指数分布，DX=0.25', options: [
+    { key: 'A', text: '' }, { key: 'B', text: '' }, { key: 'C', text: '' }, { key: 'D', text: '' }] };
+  const imgs = [{ label: '题干', data: png }, { label: '选项 A', data: png }, { label: '选项 A', data: png },
+    { label: '选项 B', data: png }, { label: '选项 B', data: png }];
+  const msgs = buildBatchMessages([{ id: '6', question: q6, images: imgs }]);
+  const parts = msgs[1].content;
+  assert.equal(parts.filter(p => p.type === 'image_url').length, 5, '5 张图都要挂上');
+  const text = parts.filter(p => p.type === 'text').map(p => p.text).join('\n');
+  assert.match(text, /第 6 题第 1 张（题干）/, '带标签的图要标出属于题干还是选项');
+  assert.match(text, /第 6 题第 2 张（选项 A）/);
+  console.log('batched multi-image grouping checks passed');
+}

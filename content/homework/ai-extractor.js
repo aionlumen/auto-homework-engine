@@ -118,7 +118,9 @@
       const attrs = [`ref="${id}"`];
       if (kind) attrs.push(`kind="${kind}"`);
       for (const name of ['role', 'type', 'typename', 'aria-label']) {
-        const v = name === 'aria-label' ? HW.FontDecoder?.decodeText(el, el.getAttribute(name) || '') ?? el.getAttribute(name) : el.getAttribute(name);
+        const value = el.getAttribute(name);
+        if (!value) continue;
+        const v = name === 'aria-label' ? HW.FontDecoder?.decodeText(el, value) ?? value : value;
         if (v) attrs.push(`${name}="${esc(v.slice(0, 120))}"`);
       }
       // 超星编号和题型编码只作为额外上下文，不据此决定识别结果。
@@ -423,7 +425,11 @@
   function incomplete(stem) {
     const t = norm(stem);
     if (!t) return '题干为空';
-    for (const [re, why] of INCOMPLETE) if (re.test(t)) return why;
+    // 已给出材料时，出处里的出版页码不是另读教材的要求。
+    const prompt = /材料\s*(?:\d+|[一二三四五六七八九十]+)(?:\s|[：:])/.test(t)
+      ? t.replace(/(?:摘自|选自)[^。！？]*?出版社\s*\d{4}\s*年版\s*[，,]\s*第\s*\d+\s*页/g, '')
+      : t;
+    for (const [re, why] of INCOMPLETE) if (re.test(prompt)) return why;
     return '';
   }
 

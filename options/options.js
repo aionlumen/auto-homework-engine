@@ -185,20 +185,21 @@ $('clearKey').addEventListener('click', () => changeKey('SET_CONFIG', { api: { a
 
 $('appForm').addEventListener('submit', async event => {
   event.preventDefault();
+  const engine = $('engine').value;
   const api = apiFields();
   /* 界面上填秒，存配置时换成毫秒（后台按毫秒计时） */
   const bridge = { provider: $('bridgeProvider').value, delayMin: Math.round((+$('delayMin').value || 3) * 1000), delayMax: Math.round((+$('delayMax').value || 8) * 1000), newChat: false, viewMode: $('bridgeViewMode').value };
-  if ($('engine').value === 'bridge' && bridge.delayMax < bridge.delayMin) {
+  if (engine === 'bridge' && bridge.delayMax < bridge.delayMin) {
     out('msg', '间隔上限不能小于下限，请调整后再保存', 'err'); $('delayMax').focus(); return;
   }
-  if ($('engine').value === 'api' && api.iface !== 'auto' && (!api.baseURL || !api.model)) {
+  if (engine === 'api' && api.iface !== 'auto' && (!api.baseURL || !api.model)) {
     $('apiDetails').open = true;
     out('msg', '请填写自定义接口地址与模型名，或选择自动识别', 'err'); return;
   }
-  if ($('engine').value === 'api' && api.baseURL && !(await requestAPIHostPermission(api.baseURL, 'msg'))) return;
+  if (engine === 'api' && api.baseURL && !(await requestAPIHostPermission(api.baseURL, 'msg'))) return;
   $('appFields').disabled = true;
   out('msg', '正在保存设置…');
-  const payload = { engine: $('engine').value, subjMode: $('subjMode').value, rewriteConfirm: $('rewriteConfirm').checked, api, bridge };
+  const payload = { engine, subjMode: $('subjMode').value, rewriteConfirm: $('rewriteConfirm').checked, api, bridge };
   const result = await send('SET_CONFIG', payload);
   $('appFields').disabled = false;
   if (result?.ok) {
@@ -218,8 +219,7 @@ $('test').addEventListener('click', async () => {
   out('testMsg', result?.ok ? '连接成功：' + result.reply : '连接失败：' + (result?.error || '请重试'), result?.ok ? 'ok' : 'err');
 });
 
-/* 任务跟进是独立分区，用自己的表单和保存按钮：改抢答策略不必连答题设置一起重存。
-   抢答下拉由 settings-controls.js 统一增强成自绘下拉，这里照原生 select 读写即可。 */
+/* 任务跟进使用独立表单，与答题设置分开保存。 */
 if ($('taskForm')) {
   $('taskForm').addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -235,7 +235,7 @@ if ($('taskForm')) {
 
 (async () => {
   if (!(await refreshKeys())) { out('msg', '设置读取失败，请刷新页面后重试', 'err'); return; }
-  $('engine').value = config.engine || 'api';
+  $('engine').value ||= config.engine || 'api';
   $('subjMode').value = config.subjMode || 'ask';
   $('rewriteConfirm').checked = config.rewriteConfirm !== false;
   if ($('ignoreIncomplete')) $('ignoreIncomplete').checked = config.ignoreIncomplete === true;

@@ -29,7 +29,7 @@ function mkRoot(version, extra = {}) {
 /* mock fetch：version=远端版本，files=远端文件映射，failPath=强制失败的文件，treeFail=文件树接口失败，
    atomRev=给出提交订阅源里的 sha（设了才会走「钉住 commit」那条路），pinListFail=钉住 sha 的 jsDelivr
    清单接口 404（新 sha 的冷启动，此时应改用同一个 sha 的 GitHub 文件树，而不是退回 @master 清单）。 */
-function mockFetch({ version, files, failPath, treeFail, atomRev = DEFAULT_SHA, pinListFail }) {
+function mockFetch({ version, files, failPath, treeFail, atomRev = DEFAULT_SHA, pinListFail, treeTruncated, missingSha }) {
   const res = (body) => ({
     ok: true, status: 200,
     json: async () => JSON.parse(body),
@@ -51,7 +51,7 @@ function mockFetch({ version, files, failPath, treeFail, atomRev = DEFAULT_SHA, 
       return res(JSON.stringify({ files: Object.keys(files).map((p) => ({ name: '/' + p, hash: 'sha256-' + hash(p) })) }));
     }
     if (atomRev && u.includes('/git/trees/' + atomRev)) {
-      return treeFail ? err(500) : res(JSON.stringify({ tree: [...Object.keys(files).map((p) => ({ type: 'blob', path: p, sha: gitBlob(p) })), { type: 'blob', path: 'README.md', sha: '0'.repeat(40) }, { type: 'blob', path: 'PRIVACY.md', sha: '1'.repeat(40) }] }));
+      return treeFail ? err(500) : res(JSON.stringify({ truncated: treeTruncated, tree: [...Object.keys(files).map((p) => ({ type: 'blob', path: p, sha: missingSha === p ? undefined : gitBlob(p) })), { type: 'blob', path: 'README.md', sha: '0'.repeat(40) }, { type: 'blob', path: 'PRIVACY.md', sha: '1'.repeat(40) }] }));
     }
     if (atomRev && u.startsWith(CDN(atomRev))) {
       const p = u.slice(CDN(atomRev).length);
@@ -417,6 +417,17 @@ for (const p of ['README.md', 'LICENSE', 'package.json', '.update-files.json', '
   t('清单 404 时新增文件按那个快照补齐', read(root, 'content/homework/dropdown.js') === 'NEW-DD');
   t('清单 404 时不回落 @master 清单', masterHits === 0);
   t('清单 404 走文件树后仍写清单与热重载', exists(root, '.update-files.json') && exists(root, 'hot-reload.json'));
+}
+
+for (const [label, extra] of [['被截断的 GitHub 文件树', { treeTruncated: true }], ['缺少摘要的 GitHub 文件树', { missingSha: 'manifest.json' }]]) {
+  const root = mkRoot('0.4.8');
+  try {
+    const remote = { 'manifest.json': JSON.stringify({ version: '0.5.0' }) };
+    const r = await syncOnce({ root, fetchImpl: mockFetch({ files: remote, pinListFail: true, ...extra }), log: noop });
+    t(label + '不替换扩展', !r.ok && JSON.parse(read(root, 'manifest.json')).version === '0.4.8' && !exists(root, '.update-files.json'));
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+  }
 }
 
 console.log(`\n${pass} PASS / ${fail} FAIL`);

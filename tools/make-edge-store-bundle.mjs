@@ -4,11 +4,14 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
+import { formalSources, releaseFiles } from './release/formal-sources.mjs';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const SOURCE_MANIFEST = JSON.parse(fs.readFileSync(path.join(ROOT, 'manifest.json'), 'utf8'));
 const version = SOURCE_MANIFEST.version;
 const outPath = path.resolve(process.argv[2] || path.join(ROOT, 'dist', `作业助手-${version}.zip`));
+execFileSync(process.execPath, [fileURLToPath(new URL('release/browser-regression.mjs', import.meta.url))], { stdio: 'inherit' });
+const formal = formalSources(ROOT);
 const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'hw-edge-store-'));
 
 function read(rel) { return fs.readFileSync(path.join(stage, rel), 'utf8').replace(/\r\n/g, '\n'); }
@@ -24,18 +27,13 @@ function replaceOnce(text, before, after, label) {
   if (at < 0 || text.indexOf(before, at + before.length) >= 0) throw new Error(`无法唯一定位 ${label}`);
   return text.slice(0, at) + after + text.slice(at + before.length);
 }
-function copyDir(name) {
-  fs.cpSync(path.join(ROOT, name), path.join(stage, name), {
-    recursive: true,
-    filter: (source) => source !== path.join(ROOT, '_locales', '_locales'),
-  });
-}
-
 try {
-  for (const dir of ['_locales', 'background', 'content', 'icons', 'options']) copyDir(dir);
-  for (const file of ['manifest.json', 'settings.html', 'settings.js']) {
-    fs.copyFileSync(path.join(ROOT, file), path.join(stage, file));
+  for (const file of releaseFiles(ROOT, { edge: true })) {
+    const target = path.join(stage, file);
+    fs.mkdirSync(path.dirname(target), { recursive: true });
+    fs.copyFileSync(path.join(ROOT, file), target);
   }
+  for (const [file, source] of formal) write(file, source);
 
   const manifest = JSON.parse(read('manifest.json'));
   manifest.version = version;
@@ -119,22 +117,17 @@ try {
   if (JSON.parse(read('manifest.json')).permissions.includes('nativeMessaging')) throw new Error('商店包仍声明 nativeMessaging');
 
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
-  if (fs.existsSync(outPath)) fs.rmSync(outPath, { force: true });
   const quote = (value) => `'${value.replace(/'/g, "''")}'`;
-  const zipCommand = `
-    $ErrorActionPreference = 'Stop'
-    Add-Type -AssemblyName System.IO.Compression
-    Add-Type -AssemblyName System.IO.Compression.FileSystem
-    $stagePath = ${quote(stage)}
-    $archive = [System.IO.Compression.ZipFile]::Open(${quote(outPath)}, [System.IO.Compression.ZipArchiveMode]::Create)
-    try {
-      Get-ChildItem -LiteralPath $stagePath -Recurse -File | ForEach-Object {
-        $entryName = $_.FullName.Substring($stagePath.Length + 1).Replace([char]92, [char]47)
-        [System.IO.Compression.ZipFileExtensions]::CreateEntryFromFile($archive, $_.FullName, $entryName, [System.IO.Compression.CompressionLevel]::Optimal) | Out-Null
-      }
-    } finally { $archive.Dispose() }
-  `;
-  execFileSync('powershell.exe', ['-NoLogo', '-NoProfile', '-ExecutionPolicy', 'Bypass', '-Command', zipCommand], { stdio: 'inherit' });
+  const outputStage = fs.mkdtempSync(path.join(path.dirname(outPath), '.hw-bundle-'));
+  try {
+    const candidate = path.join(outputStage, 'bundle.zip');
+    execFileSync('pwsh', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command',
+      `$ErrorActionPreference = 'Stop'; [IO.Compression.ZipFile]::CreateFromDirectory(${quote(stage)}, ${quote(candidate)}, 'Optimal', $false)`],
+    { stdio: 'inherit' });
+    fs.renameSync(candidate, outPath);
+  } finally {
+    fs.rmSync(outputStage, { recursive: true, force: true });
+  }
   console.log(`Edge 商店包已生成：${outPath}`);
   console.log(`版本：${version}；大小：${fs.statSync(outPath).size} bytes`);
 } finally {

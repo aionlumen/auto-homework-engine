@@ -1,8 +1,8 @@
 /* API 引擎：按"接口类型"调用 + 自动探测
    - openai：POST {base}/chat/completions（OpenAI 兼容，DeepSeek/智谱/Kimi/火山/通义 等）
    - anthropic：POST {base}/v1/messages（Claude 系协议，火山 Coding Plan / Z.ai）
-   - 自动探测：粘贴 Key 后并行尝试已知接口，谁先通过鉴权用谁（结果按 Key 尾号记住） */
-import { buildMessages, parseAnswer } from './engine.js';
+   - 自动探测：粘贴 Key 后并行尝试已知接口，谁先通过鉴权用谁（结果按 Key 摘要记住） */
+import { buildMessages, hashKey, parseAnswer } from './engine.js';
 import { attachImages, buildBatchMessages, parseBatchAnswers } from './batch.js';
 
 export function sanitizeKey(k) {
@@ -58,6 +58,7 @@ async function chatOpenAI(cfg, messages, maxTokens, trace) {
       try {
         res = await fetch(url, {
           method: 'POST',
+          redirect: 'error',
           headers: { 'Content-Type': 'application/json', Authorization: 'Bearer ' + key },
           body: JSON.stringify(body),
           signal: ctl.signal,
@@ -106,6 +107,7 @@ async function chatAnthropic(cfg, userMsg, maxTokens, system) {
     try {
       res = await fetch(url, {
         method: 'POST',
+        redirect: 'error',
         headers: { 'content-type': 'application/json', 'x-api-key': key, 'anthropic-version': '2023-06-01' },
         body: JSON.stringify({ model: cfg.model, max_tokens: maxTokens, system, messages: userMsg, temperature: 0 }),
         signal: ctl.signal,
@@ -129,21 +131,27 @@ async function chatAnthropic(cfg, userMsg, maxTokens, system) {
   }
 }
 
-/* 探测/记忆（按 Key 尾号绑定） */
+/* 探测/记忆（按完整 Key 的摘要绑定；旧尾号缓存会在首次使用时重新识别） */
 const EP_KEY = 'apiEndpoint';
-async function loadEndpoint(tail) {
+const pendingEndpoints = new Map();
+const sameEndpoint = (a, b) => a.baseURL === b.baseURL && a.model === b.model && a.iface === b.iface;
+
+async function loadEndpoint(keyHash, iface) {
   try {
     const o = await chrome.storage.local.get(EP_KEY);
     const v = o[EP_KEY];
-    if (v && v.keyTail === tail && v.baseURL && v.model) return { iface: v.iface || 'openai', baseURL: v.baseURL, model: v.model };
+    const savedIface = v?.iface || 'openai';
+    if (v?.keyHash === keyHash && v.baseURL && v.model && (!iface || savedIface === iface)) {
+      return { iface: savedIface, baseURL: v.baseURL, model: v.model };
+    }
   } catch {
     /* storage 不可用时忽略 */
   }
   return null;
 }
-async function saveEndpoint(tail, ep) {
+async function saveEndpoint(keyHash, ep) {
   try {
-    await chrome.storage.local.set({ [EP_KEY]: { keyTail: tail, iface: ep.iface, baseURL: ep.baseURL, model: ep.model } });
+    await chrome.storage.local.set({ [EP_KEY]: { keyHash, iface: ep.iface, baseURL: ep.baseURL, model: ep.model } });
   } catch {
     /* 同上 */
   }
@@ -164,7 +172,7 @@ export async function detectEndpoint(rawKey, ifaceFilter, exclude) {
     OPENAI_PRESETS.forEach((p) => push(p, 'openai'));
   }
   if (ifaceFilter === 'openai' || ifaceFilter === 'anthropic') cands = cands.filter((c) => c.iface === ifaceFilter);
-  if (exclude) cands = cands.filter((c) => !(c.baseURL === exclude.baseURL && c.model === exclude.model && c.iface === exclude.iface));
+  if (exclude) cands = cands.filter(c => !sameEndpoint(c, exclude));
   if (!cands.length) throw new Error('没有可尝试的候选接口，请手动指定接口类型和地址');
   const winner = await Promise.any(
     cands.map(async (c) => {
@@ -177,6 +185,20 @@ export async function detectEndpoint(rawKey, ifaceFilter, exclude) {
     }),
   );
   return winner;
+}
+
+function resolveEndpoint(apiKey, keyHash, iface, exclude) {
+  const id = JSON.stringify([keyHash, iface, exclude]);
+  if (pendingEndpoints.has(id)) return pendingEndpoints.get(id);
+  const pending = (async () => {
+    const saved = await loadEndpoint(keyHash, iface);
+    if (saved && (!exclude || !sameEndpoint(saved, exclude))) return { endpoint: saved, fresh: false };
+    const endpoint = await detectEndpoint(apiKey, iface, exclude);
+    await saveEndpoint(keyHash, endpoint);
+    return { endpoint, fresh: true };
+  })().finally(() => pendingEndpoints.delete(id));
+  pendingEndpoints.set(id, pending);
+  return pending;
 }
 
 function maxTokensFor(q) {
@@ -211,7 +233,6 @@ async function run(q, endpoint, maxTokens, opts = {}) {
 async function withEndpoint(cfg, task) {
   const apiKey = sanitizeKey(cfg?.apiKey);
   if (!apiKey) throw new Error('API Key 未填写：粘贴后点「保存」');
-  const tail = apiKey.slice(-4);
   const manual = cfg.iface === 'openai' || cfg.iface === 'anthropic';
 
   // 手动指定接口类型且填了地址/模型 → 直接用（用户覆盖优先）
@@ -220,17 +241,16 @@ async function withEndpoint(cfg, task) {
   }
 
   // 自动：优先用记住的组合；失效（401/403/404）则重新探测一次
-  let saved = await loadEndpoint(tail);
-  let endpoint = saved || (await detectEndpoint(apiKey, cfg.iface === 'anthropic' ? 'anthropic' : cfg.iface === 'openai' ? 'openai' : undefined));
-  if (!saved) await saveEndpoint(tail, endpoint);
+  const keyHash = await hashKey(apiKey);
+  const iface = manual ? cfg.iface : undefined;
+  const { endpoint, fresh } = await resolveEndpoint(apiKey, keyHash, iface);
   try {
     const r = await task({ ...endpoint, apiKey });
-    if (!saved) r.note = '已自动匹配接口：' + hostOf(endpoint.baseURL) + '（模型 ' + endpoint.model + '，已记住）';
+    if (fresh) r.note = '已自动匹配接口：' + hostOf(endpoint.baseURL) + '（模型 ' + endpoint.model + '，已记住）';
     return r;
   } catch (e) {
     if (e.status === 401 || e.status === 403 || e.status === 404) {
-      const ep2 = await detectEndpoint(apiKey, undefined, endpoint);
-      await saveEndpoint(tail, ep2);
+      const { endpoint: ep2 } = await resolveEndpoint(apiKey, keyHash, iface, endpoint);
       const r = await task({ ...ep2, apiKey });
       return { ...r, note: '已重新自动匹配接口：' + hostOf(ep2.baseURL) + '（模型 ' + ep2.model + '）' };
     }

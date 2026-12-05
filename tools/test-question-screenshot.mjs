@@ -37,10 +37,26 @@ const value = await ctx.window.HW.QuestionImages.screenshot(img, async ({ rect }
 assert.equal(value, 'data:image/png;base64,AA=='); assert.ok(scrolled); assert.equal(visibility, 'visible');
 img.src = 'https://example.invalid/question.png';
 /* 共享材料图在题块外时走逐张；题块内图片才用整题截图。 */
-const root = { matches: () => true, querySelectorAll: () => [] };
+const root = { matches: () => true, querySelectorAll: () => [], contains: () => false };
 const shared = { matches: () => false, querySelector: () => img, querySelectorAll: () => [img] };
 const fallback = await ctx.window.HW.QuestionImages.collect({ el: { root, contexts: [shared] } }, async () => { throw Error('无法读取原图'); }, async () => 'data:image/png;base64,AA==');
 assert.equal(fallback[0], 'data:image/png;base64,AA==');
+let finishFirst, secondStarted = false;
+const firstCapture = new Promise((_, reject) => { finishFirst = reject; });
+let firstStarted;
+const started = new Promise(resolve => { firstStarted = resolve; });
+const screenshot = ctx.window.HW.QuestionImages.screenshot;
+const first = screenshot(img, () => { firstStarted(); return firstCapture; });
+const firstRejected = assert.rejects(first, /第一个截图失败/);
+await started;
+const second = screenshot(img, async () => { secondStarted = true; assert.equal(visibility, 'hidden'); return '第二张'; });
+await Promise.resolve();
+await Promise.resolve();
+assert.equal(secondStarted, false);
+finishFirst(Error('第一个截图失败'));
+await firstRejected;
+assert.equal(await second, '第二张');
+assert.equal(visibility, 'visible');
 doc.visibilityState = 'hidden';
 await assert.rejects(ctx.window.HW.QuestionImages.screenshot(img, async () => ''), /不可见/);
 console.log('question screenshot checks passed');

@@ -34,8 +34,42 @@ const mixedImages = await HW.QuestionImages.collect({ el: { root: formulaRoot, c
   async src => { mixedSeen.push(src); return 'data:image/png;base64,AA=='; });
 assert.equal(mixedImages.length, 1, '只上传读不出文字的真实图片');
 assert.deepEqual(mixedSeen, [photo.src]);
-/* 题块截图失败时直接报错，不再退回多张碎片图。 */
-const badRoot = { matches: () => true, querySelectorAll: () => [area([img1])] };
-await assert.rejects(HW.QuestionImages.collect({ el: { root: badRoot } }, async () => '',
-  async () => 'data:image/png;base64,AA=='), /无法完整截图/);
+const standalone = { ...photo, matches: sel => sel.includes('img') && !sel.includes('ans-'), querySelectorAll: () => [] };
+const standaloneResult = await HW.QuestionImages.collect({ el: { root: { ...formulaRoot, contains: () => false }, contexts: [standalone] } },
+  async src => { assert.equal(src, photo.src); return 'data:image/png;base64,AA=='; },
+  async () => { throw Error('题块截图会漏掉独立的共享材料图'); });
+assert.equal(standaloneResult.length, 1);
+/* 先读原图：原图读得到时根本不该走截图（「期望与方差」第 1 题曾是先截图→截不全→整题失败）。 */
+const picRoot = { matches: () => true, querySelectorAll: () => [area([img1])], contains: node => node === img1 };
+let shot = 0;
+const viaOriginal = await HW.QuestionImages.collect({ el: { root: picRoot } },
+  async () => { return 'data:image/png;base64,AA=='; },
+  async () => { shot++; return 'data:image/png;base64,BB=='; });
+assert.equal(viaOriginal.length, 1);
+assert.equal(shot, 0, '原图能读时不应截图');
+/* 原图读不到、截图也失败：报错（不再静默当没图）。 */
+await assert.rejects(HW.QuestionImages.collect({ el: { root: picRoot } }, async () => '',
+  async () => { throw new Error('截不到'); }), /无法完整截图|图片读取失败/);
 console.log('question image collection checks passed');
+
+/* 多图选项分组：第 6 题题干 4 张 + A/B/C/D 各 2 张。标签要成组出现，
+   不能拉平成一串无标签图片（2026-12-05 第 4/6 题选错就出在这）。 */
+{
+  const mk = (name) => ({ src: 'https://x.test/' + name + '.png', matches: () => false });
+  const stem = { querySelectorAll: () => [mk('s1'), mk('s2'), mk('s3'), mk('s4')] };
+  const opt = (key) => ({ key, clickEl: { querySelectorAll: () => [mk(key + 'a'), mk(key + 'b')] } });
+  const root6 = {
+    matches: () => true,
+    contains: () => true,
+    querySelector: (sel) => (sel.includes('mark_name') ? stem : null),
+    querySelectorAll: () => [],
+  };
+  const groups = HW.QuestionImages.imageGroups({
+    el: { root: root6, labels: ['A', 'B', 'C', 'D'].map(opt) },
+  });
+  const labels = groups.map(g => g.label);
+  assert.equal(labels.slice(0, 4).join(','), '题干,题干,题干,题干', '题干 4 张在前');
+  assert.equal(labels.slice(4).join(','), '选项 A,选项 A,选项 B,选项 B,选项 C,选项 C,选项 D,选项 D',
+    '每个选项的 2 张图归到各自的选项标签下');
+  console.log('multi-image option grouping checks passed');
+}

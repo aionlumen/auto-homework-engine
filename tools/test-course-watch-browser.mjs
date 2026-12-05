@@ -32,15 +32,8 @@ async function watchChecks() {
     ok(HW.Watch.findVideo() === video, '没在嵌套 iframe 里找到 video');
   });
 
-  await check('静音选项立即应用到本页和嵌套视频，取消后恢复声音', () => {
-    const other = document.createElement('video');
-    document.body.append(other);
-    HW.Watch.setMuted(true);
-    ok(video.muted && other.muted, '未全部静音');
-    HW.Watch.setMuted(false);
-    ok(!video.muted && !other.muted, '取消后仍静音');
-    HW.Watch.setMuted(true);
-    other.remove();
+  await check('未启动刷课时保留视频的声音', () => {
+    ok(!video.muted, '待机时视频被静音');
   });
 
   await check('同页跳过已完成视频，并只点未完成视频自己的播放控件', async () => {
@@ -59,7 +52,9 @@ async function watchChecks() {
     ok(HW.Watch.findVideo() === video, '选中了已完成视频');
     start({ rate: 2 });
     await wait(1600);
+    ok(video.muted && !decoy.muted, '只应静音正在刷课的视频');
     HW.Watch.stop();
+    ok(!video.muted, '停止后应恢复声音');
     ok((window.playBtnClicks || 0) > before, '未点击待完成视频');
     ok(wrongClicks === 0, '误点已完成视频控件');
     done.remove();
@@ -85,12 +80,9 @@ async function watchChecks() {
     let played = 0;
     const orig = video.play;
     video.play = () => { played++; return Promise.resolve(); }; // 真实 play() 在这里会因没源而 reject
-    HW.Watch.setMuted(false);
     start({ rate: 2 });
     await wait(2200); // kick() 点不到按钮后等 900ms 才退回 play()
-    ok(!video.muted, '开始播放时覆盖了用户的取消静音选择');
     HW.Watch.stop();
-    HW.Watch.setMuted(true);
     video.play = orig;
     btn.style.display = '';
     ok(played > 0, 'readyState=' + video.readyState + ' 且没有播放按钮时也没调用 play()，视频永远不会开始');

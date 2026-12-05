@@ -86,3 +86,20 @@ assert.throws(() => parseAnswer(qMulti, '{"answers":["2","不存在"]}'), /AI �
 assert.throws(() => parseAnswer(qBlank, '{"answers":["2"]}'), /AI 答案/);
 
 console.log('JSON contract checks passed, including empty and unmappable answer rejection.');
+
+/* 选项全是图片、没有文字（超星公式题，「期望与方差」第 1 题）：只能按字母作答。
+   模型回公式文字时无法比对空选项，宁可作废也不能把公式里的字母当选项。 */
+const qPicChoice = { type: 'choice', stem: '设随机变量X，a为常数，则D(aX)=(  )',
+  options: [{ key: 'A', text: '' }, { key: 'B', text: '' }, { key: 'C', text: '' }, { key: 'D', text: '' }] };
+assert.equal(parseAnswer(qPicChoice, '{"answers":["C"]}'), 'C', '纯图片单选项按字母取答案');
+assert.equal(parseAnswer(qPicChoice, '{"answers":["选C"]}'), 'C', '带「选」字仍能认出字母');
+assert.equal(parseAnswer(qPicChoice, '{"answers":["答案：D"]}'), 'D', '答案冒号写法仍能认出字母');
+assert.throws(() => parseAnswer(qPicChoice, '{"answers":["a^2D(X)"]}'), /AI 答案/, '模型回公式时作废，不能把公式里的 D 当选项');
+const qPicMulti = { ...qPicChoice, type: 'multi' };
+assert.equal(parseAnswer(qPicMulti, '{"answers":["ABD"]}'), 'ABD', '纯图片多选按字母连写');
+/* 提示词要把「只要字母」的规则下发给模型，避免它描述公式。 */
+{
+  const [, user] = buildMessages(qPicChoice).map(m => m.content);
+  assert.match(user, /只.*字母|字母.*A\/B\/C\/D/, '纯图片选项的提示词要求只回字母');
+}
+console.log('Pure-image option questions are parsed by letter, and the prompt asks for letters.');

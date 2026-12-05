@@ -76,25 +76,22 @@
     .panel.watchmode .expandbtn,.panel.taskmode .expandbtn{display:none}
     .watchview{display:flex;flex-direction:column;gap:8px;flex:1.6 0 auto;min-height:min-content}
     .watchview>*{flex:none}
-    .watchview .courselist{flex:1 1 140px;min-height:80px}
+    .watchmode .watchview{flex:none}
     .watchintro{padding:4px 0 6px;border-bottom:1px solid #DCE3ED}
+    .watchmode .watchintro{padding-bottom:0;border-bottom:0}
     .watchtitle{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
     .courserefresh{min-height:28px}
-    .courserefresh:disabled{opacity:.55;cursor:wait}
+    .courserefresh:disabled,.taskrefresh:disabled{opacity:.55;cursor:wait}
     .watchheading{margin:0 0 4px;font-size:16px;font-weight:600;line-height:1.4;color:#111827}
     .watchcontext{margin:0;color:#4B5563;font-size:12px;line-height:1.6;overflow-wrap:anywhere}
     .watchmeta{margin-top:6px;font-size:11px;color:#4B5563;font-variant-numeric:tabular-nums}
+    .watchmode .watchmeta:empty{display:none}
     .watchprogress{margin-top:10px}
     .wphead{display:flex;align-items:baseline;justify-content:space-between;gap:8px;margin-bottom:6px;font-size:11px;line-height:1.5;color:#4B5563}
     .wpvalue{font-weight:500;color:#374151;font-variant-numeric:tabular-nums;text-align:right}
     .wptrack{height:7px;border-radius:4px;background:#E2E8F0;overflow:hidden}
     .wpfill{height:100%;width:0;border-radius:inherit;background:linear-gradient(90deg,#2563EB 0%,#3B82F6 55%,#75AEF2 100%)}
     .watchrow{display:flex;flex-wrap:wrap;gap:16px;align-items:center;justify-content:space-between;flex:none}
-    .watchrate{display:flex;align-items:center;gap:8px;color:#374151}
-    .watchrow .rateslot{flex:none;width:116px}
-    .muteopt{display:flex;align-items:center;gap:6px;flex:none;min-height:32px;font-size:12px;color:#374151;white-space:nowrap;cursor:pointer}
-    .muteopt input{width:14px;height:14px;margin:0;accent-color:#4B5563;cursor:pointer}
-    .muteopt input:focus-visible{outline:2px solid #64748B;outline-offset:2px}
     /* 队列信息：多门课程排队时，正在刷哪门、还剩几门、这门还要多久一目了然（用户 2026-10-23 要求） */
     .watchqueue{flex:none;display:flex;flex-direction:column;gap:3px;padding:8px 10px;border:1px solid #DCE3ED;border-radius:8px;background:rgba(255,255,255,.72)}
     .wqrow{display:flex;gap:8px;align-items:baseline;line-height:1.5}
@@ -117,15 +114,21 @@
     .taskmiss:empty{display:none}
     .panel.taskmode .homework-only:not(.list){display:none}
     .panel.taskmode .apitoggle,.panel.taskmode .apisec{display:none}
+    .taskview .watchintro{border-bottom-color:#E3E9F3}
+    .taskview .taskline{border-top-color:transparent}
     .taskopts{gap:10px;flex-wrap:wrap}
     .taskopts .tasknum{display:inline-flex;align-items:center;gap:4px;font-size:12px;color:#374151}
-    .taskopts .tasknum input{width:54px;height:26px;border:1px solid #CBD5E1;border-radius:6px;padding:0 6px;font-size:12px;color:#111827}
+    .taskopts .tasknum input:not([type=checkbox]){width:54px;height:26px;border:1px solid #CBD5E1;border-radius:6px;padding:0 6px;font-size:12px;color:#111827}
+    .taskopts .tasknum input[type=checkbox]{width:auto;height:auto;margin:0;accent-color:#2563EB}
     .taskopts .tasknum select{height:26px;border:1px solid #CBD5E1;border-radius:6px;padding:0 4px;font-size:12px;color:#111827;background:#fff}
     .taskopts .tasksave{height:26px;padding:0 12px;font-size:12px;border-radius:6px}
-    .watchempty{margin:0;padding:16px 10px;text-align:center;color:#4B5563;line-height:1.7;border:1px dashed #C7D0DB;border-radius:8px}
-    /* 课程清单占的是题目列表那一格（同样的高度），有课时替换掉它，
-       面板外框尺寸不变（用户硬要求）。 */
-    .courselist{flex:none;height:clamp(120px,20vh,170px);overflow:auto;border:1px solid #CCD2D9;background:#fff;border-radius:8px;padding:6px;display:flex;flex-direction:column;gap:2px}
+    @media (prefers-reduced-motion:no-preference){
+      .taskview .taskbtn{transition:transform 120ms ease-out}
+      .taskview .taskbtn:enabled:active{transform:scale(.992)}
+      .panel.taskmode:has(.taskgrabslot .ddtrig[aria-expanded="true"]) ~ .ddlist:not(.hidden){animation:task-menu-in 130ms ease-out}
+      @keyframes task-menu-in{from{opacity:.8}to{opacity:1}}
+    }
+    .courselist{flex:none;max-height:clamp(96px,25vh,220px);overflow:auto;border:1px solid #CCD2D9;background:#fff;border-radius:8px;padding:6px;display:flex;flex-direction:column;gap:2px}
     .crow{display:flex;align-items:center;gap:8px;padding:4px 6px;border-radius:4px;cursor:pointer;flex:none}
     .crow:hover{background:#F5F8FF}
     .crow input{flex:none;margin:0;cursor:pointer;accent-color:#4B5563}
@@ -166,6 +169,7 @@
     .item .st.s-skipped{color:#059669}
     .item .st.s-failed{color:#DC2626}
     .logwrap{display:flex;flex-direction:column;gap:2px;flex:1 1 160px;min-height:96px;max-height:min(180px,calc(var(--hw-panel-space-y) * .3))}
+    .panel.watchmode .logwrap{flex:1 0 96px;max-height:none}
     .loghd{display:flex;align-items:center;justify-content:space-between;font-size:11px;font-weight:500;color:#374151;flex:none}
     .issuewarn{flex:none;padding:8px;border-radius:6px;background:#FEF2F2;color:#B91C1C;font-size:11px;line-height:1.6;overflow-wrap:anywhere}
     .log{font-size:10.5px;color:#7C848C;flex:1 1 0;min-height:60px;overflow:auto;line-height:1.6;white-space:pre-wrap}
@@ -185,7 +189,11 @@
     .panel.watchmode .analyzebox{display:none}
     /* 展开态整块留给题目解析：隐藏底部题目列表与汇总，结果区撑满面板 */
     .panel.expanded .list,.panel.expanded .summary{display:none}
-    .panel.expanded{--hw-panel-width:640px;--hw-panel-ratio:1.25;--hw-panel-space-x:94vw;--hw-panel-space-y:92vh;left:50%!important;top:3vh!important;transform:translateX(-50%)}
+    .panel.expanded{--hw-panel-width:640px;--hw-panel-ratio:1.25;--hw-panel-space-x:94vw;--hw-panel-space-y:92vh}
+    /* 展开：未拖动时居中。用 margin 居中（left:0/right:0 + margin:auto）而不是 !important+transform，
+       这样拖动只要写行内 left/top 就自然生效，不会再被 !important 压掉（2026-12-05 面板拖走即消失）。 */
+    .panel.expanded:not(.panelmoved){left:0;right:0;top:3vh;bottom:auto!important;margin-inline:auto}
+    /* 展开状态下拖动过就不居中：否则 left:50%!important 会压掉行内位置、面板拖不动（2026-12-05）。 */
     @media (max-height:600px){.panel{--hw-panel-space-y:calc(100vh - 108px);--hw-panel-fit:min(var(--hw-panel-width),var(--hw-panel-space-x));height:min(calc(var(--hw-panel-fit) * var(--hw-panel-ratio)),var(--hw-panel-space-y))}.list{flex:none;height:120px}.watchview{flex:none}.logwrap{flex:none}.log{max-height:96px}}
     .modal{position:fixed;inset:0;background:rgba(15,23,42,.45);z-index:2147483647;display:flex;align-items:center;justify-content:center}
     .mbox{background:#fff;border:1px solid #CCD2D9;border-radius:12px;padding:16px;width:300px;font-size:12px;line-height:1.7;color:#1f2328;box-shadow:0 16px 36px -8px rgba(15,23,42,.2)}
@@ -220,11 +228,13 @@
     const y = normAns(t, b);
     return !!x && !!y && x === y;
   };
-  /* 读答案缓存（与后台同规则：题干+模型为键），供"写对跳过/写错改写"判断 */
+  /* 读答案缓存（与后台同规则：题干+模型为键），供"写对跳过/写错改写"判断。
+     v5：题图带分组标签，键里只取图片数据本身，与 service-worker.js 的 cacheKeyOf 对齐。 */
+  const imageDataOf = (images) => (images || []).map((x) => (typeof x === 'string' ? x : x?.data)).filter(Boolean);
   async function cachedAnswer(q, images = [], salt = 'auto') {
     try {
       const enc = new TextEncoder().encode(
-        JSON.stringify({ v: 4, m: salt, t: q.meta.type, s: q.meta.stem, o: (q.meta.options || []).map((x) => x.text), b: q.meta.blanks || 0, d: q.meta.slotOptions || [], images }),
+        JSON.stringify({ v: 5, m: salt, t: q.meta.type, s: q.meta.stem, o: (q.meta.options || []).map((x) => x.text), b: q.meta.blanks || 0, d: q.meta.slotOptions || [], images: imageDataOf(images) }),
       );
       const buf = await crypto.subtle.digest('SHA-256', enc);
       const key = 'c:' + [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 24);
@@ -242,16 +252,8 @@
     { id: 'anthropic', label: 'Anthropic', source: 'Claude 系 /v1/messages' },
   ];
 
-  /* 刷课倍速：默认「自动」= 先问播放器菜单最高到几档（多数课 1.5x，个别 2x）就按几档走。
-     手动档只留 1x～2x 这几档常见的：再往上多数播放器根本没有，给了也只会被站点弹回来。
-     站点不让改时脚本仍会直接写 playbackRate（那正是「不让改也改」要处理的情况）。 */
-  const RATES = [
-    { id: 'auto', label: '自动（最高档）' },
-    { id: '1', label: '1x' },
-    { id: '1.25', label: '1.25x' },
-    { id: '1.5', label: '1.5x' },
-    { id: '2', label: '2x' },
-  ];
+  /* 刷课沿用自动倍速。用时估算按 2 倍速计算。 */
+  const WATCH_RATE = { rate: 2, autoRate: true };
 
   function init() {
     if (document.getElementById('hw-panel-host')) return;
@@ -300,7 +302,7 @@
         <div class="modal keymodal hidden">
           <div class="mbox">
             <b>保存 API Key 前请知悉</b>
-            <p>该插件不能完全保证您的 API Key 不被泄露：Key 会明文保存在本机浏览器的插件存储里，任何能读取浏览器插件数据或操作这台电脑的程序/人都可能拿到它（插件不会把它上传到任何服务器）。</p>
+            <p>该插件不能完全保证您的 API Key 不被泄露：Key 会明文保存在本机浏览器的插件存储里，任何能读取浏览器插件数据或操作这台电脑的程序/人都可能拿到它。自动识别会把 Key 发给多个候选服务商验证；要限定服务商，请在设置里手动指定接口并临时使用 Key。</p>
             <p>若您的 Key 有大量余额，建议不要保存，改为每次答题时临时粘贴使用。</p>
             <div class="mbtns">
               <button class="act ghost mcancel">取消</button>
@@ -322,22 +324,21 @@
           <div class="aresult" hidden></div>
         </div>
         <div class="watchview hidden">
-          <div class="watchintro"><div class="watchtitle"><h2 class="watchheading">课程学习</h2><button type="button" class="lbtn plain courserefresh">刷新课程</button></div><p class="watchcontext">打开课程或勾选清单，继续未完成的章节。</p><div class="watchmeta"></div>
+          <div class="watchintro">
+            <div class="watchtitle"><h2 class="watchheading">课程学习</h2><button type="button" class="lbtn plain courserefresh">刷新课程</button></div>
+            <p class="watchcontext"></p>
+            <p class="watchcontext watchempty hidden">暂未读取到课程。可刷新列表，或进入课程后开始学习。</p>
+            <div class="watchmeta"></div>
             <div class="watchprogress hidden"><div class="wphead"><span>本门课进度</span><span class="wpvalue"></span></div><div class="wptrack" role="progressbar" aria-label="本门课进度" aria-valuemin="0" aria-valuemax="100"><div class="wpfill"></div></div></div>
           </div>
-          <div class="watchrow">
-            <div class="watchrate"><span>倍速</span><div class="dd rateslot"></div></div>
-            <label class="muteopt" data-tip="当前课程页所有视频静音，后续章节沿用；取消后恢复声音"><input class="watchmute" type="checkbox" checked>全部静音</label>
-          </div>
           <div class="courselist hidden"></div>
-          <p class="watchempty hidden">暂未读取到课程，可点击「刷新课程」重试，或进入课程后开始学习。</p>
           <div class="watchqueue hidden" role="status" aria-live="polite">
             <div class="wqrow"><span class="wqk">正在刷</span><span class="wqv wqnow"></span></div>
             <div class="wqrow"><span class="wqk">剩余</span><span class="wqv wqrest"></span></div>
             <div class="wqrow"><span class="wqk">剩余时间</span><span class="wqv wqtime"></span></div>
           </div>
           <div class="watchline" role="status" aria-live="polite">准备就绪</div>
-          <button class="act watchbtn" data-tip="按所选倍速播放视频，播完自动进入下一节">开始刷课</button>
+          <button class="act watchbtn" data-tip="自动选择倍速并静音播放，播完进入下一节">开始刷课</button>
         </div>
         <div class="watchview taskview hidden">
           <div class="watchintro">
@@ -345,7 +346,7 @@
             <p class="watchcontext">逐个完成「进行中」的任务，一轮结束列出未完成项；签到需人工。</p>
           </div>
           <div class="watchrow taskopts">
-            <label class="tasknum" data-tip="抢答题怎么处理：不处理 / 只抢不答 / 只答填空 / 只答非填空 / 全答（先填答案再点「抢」）。签到始终留给人工">
+            <label class="tasknum" data-tip="抢答题只处理填空。确认答案已填入且时间足够后才会点「抢」。">
               抢答题<span class="taskgrabslot dd" style="width:108px"></span>
             </label>
             <label class="tasknum" data-tip="到点自动停止托管，0 = 只跑一轮">接管<input class="taskend" type="number" min="0" max="600" step="5">分钟</label>
@@ -377,7 +378,7 @@
       subjmodal: $('.subjmodal'), subjbody: $('.subjbody'), subjcancel: $('.subjcancel'), subjkeep: $('.subjkeep'), subjrewrite: $('.subjrewrite'),
       guessmodal: $('.guessmodal'), guessbody: $('.guessbody'),
       detect: $('.detect'), start: $('.start'), stop: $('.stop'),
-      watch: $('.watchbtn'), watchmute: $('.watchmute'), watchline: $('.watchline'), courselist: $('.courselist'), courserefresh: $('.courserefresh'),
+      watch: $('.watchbtn'), watchline: $('.watchline'), courselist: $('.courselist'), courserefresh: $('.courserefresh'),
       taskview: $('.taskview'), taskline: $('.taskline'), taskmiss: $('.taskmiss'), taskbtn: $('.taskbtn'), taskrefresh: $('.taskrefresh'),
       taskgrabmode: $('.taskgrabslot'), taskend: $('.taskend'), tasksave: $('.tasksave'),
       watchqueue: $('.watchqueue'), wqnow: $('.wqnow'), wqrest: $('.wqrest'), wqtime: $('.wqtime'),
@@ -479,13 +480,19 @@
           const state = !r ? '未开始' : r.status === 'done' ? '完成' : r.status === 'skip' ? '跳过' : '失败';
           const row = document.createElement('div');
           row.className = 'item';
-          row.dataset.tip = '单击：只做这一题；右键：从这题开始依次做' + (r?.reason ? '。' + r.reason : '');
+          row.dataset.tip = '单击或 Enter：只做这一题。右键或 Shift+Enter：从这题开始依次做' + (r?.reason ? '。' + r.reason : '');
           row.tabIndex = 0;
           row.setAttribute('role', 'button');
+          row.setAttribute('aria-keyshortcuts', 'Enter Shift+Enter');
           row.innerHTML = '<span class="no">' + (i + 1) + '</span><span class="type ' + (CLS[t.type] || 't-choice') + '">' +
             esc(NAME[t.type] || t.type) + '</span><span class="stem">' + esc(t.title || '') + '</span><span class="st' + (r?.status === 'fail' ? ' s-fail' : r?.status === 'skip' ? ' s-skip' : '') + '">' + state + '</span>';
           row.addEventListener('click', () => startAt(t.id, false));
           row.addEventListener('contextmenu', (e) => { e.preventDefault(); startAt(t.id, true); });
+          row.addEventListener('keydown', (e) => {
+            if (e.key !== 'Enter' && e.key !== ' ') return;
+            e.preventDefault();
+            if (!e.repeat) startAt(t.id, e.shiftKey);
+          });
           frag.appendChild(row);
         });
         els.list.replaceChildren(frag);
@@ -497,15 +504,13 @@
     els.taskgrabmode = HW.Dropdown.create({
       into: $('.taskgrabslot'),
       items: [
-        { id: 'off', label: '不处理' }, { id: 'grab', label: '只抢不答' },
-        { id: 'blank', label: '只答填空（默认）' }, { id: 'text', label: '只答非填空' },
-        { id: 'all', label: '全答' },
+        { id: 'off', label: '不处理' }, { id: 'blank', label: '只答填空' },
       ],
       value: 'blank',
     });
     (async () => {
       const cfg = (await chrome.storage.local.get('config')).config || {};
-      if (els.taskgrabmode) els.taskgrabmode.value = cfg.taskGrabMode || 'blank';
+      if (els.taskgrabmode) els.taskgrabmode.value = cfg.taskGrabMode === 'off' ? 'off' : 'blank';
       if (els.taskend) els.taskend.value = cfg.taskHostEnd ?? 45;
     })();
     const saveTaskCfg = async () => {
@@ -517,9 +522,24 @@
       if (!r?.ok) log('任务设置保存失败：' + (r?.error || '请重试'));
     };
     els.taskrefresh?.addEventListener('click', async () => {
-      const r = await send('HW_TASK_SCAN');
-      log(r?.ok ? (r.count ? '已重新识别：' + r.count + ' 个进行中任务' : '当前页面没有进行中的任务（请确认已进入任务列表页）') : '刷新失败：' + (r?.error || '请刷新页面后重试'));
-      refreshTaskUI();
+      const button = els.taskrefresh;
+      const previousStatus = els.taskline.textContent;
+      button.disabled = true;
+      button.setAttribute('aria-busy', 'true');
+      button.textContent = '刷新中…';
+      try {
+        const r = await send('HW_TASK_SCAN');
+        log(r?.ok ? (r.count ? '已重新识别：' + r.count + ' 个进行中任务' : '当前页面没有进行中的任务（请确认已进入任务列表页）') : '刷新失败：' + (r?.error || '请刷新页面后重试'));
+        await refreshTaskUI();
+      } finally {
+        button.disabled = false;
+        button.removeAttribute('aria-busy');
+        button.textContent = '刷新';
+        if (matchMedia('(prefers-reduced-motion: no-preference)').matches) {
+          const updated = previousStatus === els.taskline.textContent ? button : els.taskline;
+          updated.animate([{ opacity: .8 }, { opacity: 1 }], { duration: 130, easing: 'ease-out' });
+        }
+      }
     });
     /* 单击：只做这一题；右键：从这题开始依次做 */
     async function startAt(id, fromHere) {
@@ -530,11 +550,11 @@
       if (idx < 0) { log('任务列表已变化，请点「刷新」后重试'); return; }
       delete st.permanent[id];
       if (fromHere) {
-        st.queue = st.queue.slice(idx).concat(st.queue.slice(0, idx));
+        st.fromId = id;
         delete st.onlyId;
       } else {
-        st.queue = [st.queue[idx]].concat(st.queue.filter((_, i) => i !== idx));
         st.onlyId = id;
+        delete st.fromId;
       }
       if (!st.active) {
         const cfg = (await chrome.storage.local.get('config')).config || {};
@@ -543,10 +563,7 @@
         st.listUrl = location.href;
         st.endAt = end > 0 ? Date.now() + end * 60000 : 0;
       }
-      await chrome.storage.local.set({ [TASK_KEY]: st });
-      refreshTaskUI();
-      log(fromHere ? '从这一题开始处理' : '只处理这一题');
-      if (isTaskPage()) location.reload(); else openTaskFollow();
+      await beginTaskFollow(st);
     }
     els.tasksave?.addEventListener('click', async () => {
       await saveTaskCfg();
@@ -562,20 +579,26 @@
       const end = Math.max(0, Number(cfg.taskHostEnd) || 0);
       const prev = (await chrome.storage.local.get(TASK_KEY))[TASK_KEY] || {};
       const kept = Object.fromEntries(Object.entries(prev.permanent || {}).filter(([, r]) => r?.status === 'done'));
-      await chrome.storage.local.set({ [TASK_KEY]: {
+      await beginTaskFollow({
         ...prev, active: true,
-        startedAt: prev.startedAt || Date.now(),
         endAt: end > 0 ? Date.now() + end * 60000 : 0,
         listUrl: location.href,
         queue: prev.queue || [], permanent: kept, round: prev.round || 0,
-        report: prev.report || null, onlyId: undefined,
-      } });
-      refreshTaskUI();
-      if (isTaskPage()) location.reload(); else openTaskFollow();
+        report: prev.report || null, onlyId: null, fromId: null,
+      });
     });
 
     /* 任务跟进：拆到 mobilelearn 列表页执行，托管逻辑在 content/course/task-follow.js */
-    async function openTaskFollow() {
+    async function beginTaskFollow(state) {
+      state.startedAt = Date.now();
+      state.currentId = '';
+      if (!isTaskPage()) return openTaskFollow(state);
+      const r = await send('HW_TASK_CONTEXT');
+      if (!r?.ok) return log('启动任务失败：无法确认当前标签页');
+      await chrome.storage.local.set({ [TASK_KEY]: { ...state, ownerTabId: r.tabId } });
+      location.reload();
+    }
+    async function openTaskFollow(state) {
       const p = new URLSearchParams(location.search);
       const payload = {
         courseid: p.get('courseid') || p.get('courseId') || '',
@@ -584,8 +607,9 @@
         stuenc: p.get('enc') || p.get('stuenc') || '',
       };
       if (!payload.courseid || !payload.clazzid) { log('请先进入具体课程页，再开始任务跟进'); return; }
-      const r = await send('HW_TASK_OPEN', payload);
-      log(r?.ok ? '已打开任务列表页：在右下角点「开始跟进」' : '打开任务页失败：' + (r?.error || '请重试'));
+      const r = await send('HW_TASK_OPEN', { ...payload, state });
+      if (!r?.ok) return log('打开任务页失败：' + (r?.error || '请重试'));
+      log(state ? '已启动任务跟进' : '已打开任务列表页：在右下角点「开始跟进」');
     }
     /* 每门课处理几节由设置页决定（用户 2026-10-23 要求：不要再写死在面板里）。
        0 = 整门课程；N>0 = 从第一节起连续完成 N 节，只处理进度低于 35% 的课。 */
@@ -609,6 +633,7 @@
     function updateWatchContext() {
       const nodes = HW.Watch?.nodes?.() || [];
       const list = availableCourses();
+      const empty = !nodes.length && !list.length;
       const active = nodes.find(n => n.id === HW.Watch?.activeChapterId?.());
       els.watchheading.textContent = list.length ? '选择课程' : nodes.length ? '当前课程' : '课程学习';
       els.watchcontext.textContent = list.length
@@ -621,7 +646,8 @@
         const seconds = HW.Watch.remainingSeconds?.();
         if (seconds != null) els.watchmeta.textContent += ' · 剩余' + HW.Watch.formatCourseTime(seconds);
       }
-      els.watchempty.classList.toggle('hidden', !!(nodes.length || list.length));
+      els.watchcontext.classList.toggle('hidden', empty);
+      els.watchempty.classList.toggle('hidden', !empty);
       renderQueue();
     }
 
@@ -666,10 +692,10 @@
       const done = Number.isFinite(item?.done) ? item.done : course.done;
       const total = Number.isFinite(item?.total) ? item.total : course.total;
       if (Number.isFinite(done) && Number.isFinite(total)) {
-        const est = HW.Watch.estimateCourseSeconds({ done, total }, rateOpts().rate, timing);
+        const est = HW.Watch.estimateCourseSeconds({ done, total }, WATCH_RATE.rate, timing);
         if (est != null) return est;
       }
-      if (timing?.remainingJobs) return HW.Watch.estimateCourseSeconds({ done: 0, total: timing.remainingJobs }, rateOpts().rate, timing);
+      if (timing?.remainingJobs) return HW.Watch.estimateCourseSeconds({ done: 0, total: timing.remainingJobs }, WATCH_RATE.rate, timing);
       return null;
     }
     /* 3 秒一次的重绘只写真正变了的格子：textContent 反复赋值会让读屏和站点的观察器一直被打扰 */
@@ -742,23 +768,6 @@
     }
     /* 接口类型不再让用户挑：去掉下拉后 Key 一律按「自动识别」保存（KEY_SAVE 收到 auto 会并行
        探测已知接口）；已记住的接口仍随 Key 列表保留，点「使用」即可恢复，所以这里不再有控件。 */
-    /* 倍速：'auto' 交给脚本自己问播放器最高到几档，其余是固定档。
-       配置里存的就是这个字符串（watchRate），下次打开面板原样回显。 */
-    const rateOpts = () => {
-      const v = els.rate.value;
-      return v === 'auto' ? { rate: 2, autoRate: true } : { rate: Number(v), autoRate: false };
-    };
-    els.rate = HW.Dropdown.create({
-      into: $('.rateslot'),
-      items: RATES.map((r) => ({ id: r.id, label: r.label })),
-      value: 'auto',
-      onChange: async (id) => {
-        await send('SET_CONFIG', { watchRate: id }); // 记住倍速，下次打开还是它
-        updateCourseTimes();
-        // 原地换档，不重启课程循环，避免重新进入页签或重复处理任务点。
-        HW.Watch?.setRate?.(id === 'auto' ? 2 : Number(id), id === 'auto');
-      },
-    });
     /* 原生 title 提示在 Windows 上是系统气泡框（字体/圆角/箭头都不受控），改成本面板内的文字气泡：
        鼠标悬停与键盘聚焦都显示；事件委托在 Shadow 根上，动态生成的列表行（答题记录/Key 列表）同样生效。 */
     const tip = $('.tip');
@@ -1000,13 +1009,13 @@
         return;
       }
       HW.Watch.start({
-        ...rateOpts(),
+        ...WATCH_RATE,
         onLive: setWatchLine,
         onNote: watchNote,
         onStop: watchStopped,
       });
       syncWatchTip();
-      log('刷课：开始（' + els.rate.label + '）');
+      log('刷课：开始（自动倍速）');
     };
 
     /* ---------------- 课程列表：勾选 → 全自动刷 ---------------- */
@@ -1104,7 +1113,7 @@
         if (progress) Object.assign(c, { done: progress.done, total: progress.total });
         const row = els.courselist.querySelector(`.crow[data-i="${i}"]`);
         if (!row) return;
-        const seconds = HW.Watch.estimateCourseSeconds(c, rateOpts().rate, courseTimes[HW.Watch.courseTimeKey(c)]);
+        const seconds = HW.Watch.estimateCourseSeconds(c, WATCH_RATE.rate, courseTimes[HW.Watch.courseTimeKey(c)]);
         const time = row.querySelector('.ctime');
         const text = seconds === 0 || seconds === null ? '' : HW.Watch.formatCourseTime(seconds);
         if (time.textContent !== text) time.textContent = text;
@@ -1312,7 +1321,7 @@
       const n = selectedForWatch().length;
       els.watch.dataset.tip = limitedRun()
         ? `只处理进度低于 35% 的课程，每门从第一节起连续完成 ${watchSections} 节（设置页可改）；口语例外单列`
-        : n ? `依次刷完勾选的 ${n} 门课` : '按所选倍速播放视频，播完自动进入下一节';
+        : n ? `依次刷完勾选的 ${n} 门课` : '自动选择倍速并静音播放，播完进入下一节';
       els.watch.textContent = n ? `开始刷 ${n} 门${limitedRun() ? ` · 前 ${watchSections} 节` : ''}` : '开始刷课';
     };
 
@@ -1320,7 +1329,7 @@
       const r = await send('HW_WATCH_START', {
         courses: picked.map((c) => ({ key: c.key, scUrl: c.entryUrl || c.scUrl, name: c.name, done: c.done, total: c.total })),
         ...(limitedRun() ? { targetRun: watchSections } : {}),
-        ...rateOpts(),
+        ...WATCH_RATE,
       });
       if (!r?.ok) {
         setWatchLine(r?.error || '启动失败', true);
@@ -1366,13 +1375,18 @@
       target.style.top = Math.max(4, Math.min(y, Math.max(4, maxY))) + 'px';
       target.style.right = 'auto';
       target.style.bottom = 'auto';
+      /* 展开态样式里有 left:50%!important + translateX(-50%)（居中）：加 panelmoved 类把它让开，
+         否则行内 left 被 !important 压掉、面板拖不动（2026-12-05 用户反馈）。 */
+      if (target.classList.contains('expanded')) target.classList.add('panelmoved');
     };
     const makeDraggable = (handle, target, key, onTap) => {
       let dragging = false;
       handle.addEventListener('pointerdown', (e) => {
         if (dragging || e.button !== 0 || !e.isPrimary) return;
         if (handle !== els.fab && e.target.closest('button, select, input')) return;
-        if (target.classList.contains('expanded')) return; // 展开模式居中定位，不拖动
+        /* 展开（单题解析）时也要能拖：面板居中会盖住题目，而拖不走就没法对照着看
+           （2026-12-05 用户反馈「插件不可以拖动」）。拖动时用行内 left/top 覆盖
+           .panel.expanded 的居中样式，见 clampApply 里的展开态分支。 */
         e.preventDefault();
         handle.setPointerCapture(e.pointerId);
         dragging = true;
@@ -1448,9 +1462,11 @@
     els.fab.addEventListener('click', (e) => {
       if (e.detail === 0 || !els.fab.dataset.hwDragged) {
         els.panel.classList.toggle('hidden');
-        if (!els.panel.classList.contains('hidden') && !els.panel.classList.contains('expanded')) {
+        /* 重新打开时一律夹回可视区：以前排除 expanded，展开态若拖到屏幕外就再也找不回来
+           （2026-12-05「移动一下面板就不见了、悬浮球也打不开」）。 */
+        if (!els.panel.classList.contains('hidden')) {
           const rect = els.panel.getBoundingClientRect();
-          clampApply(els.panel, rect.left, rect.top);
+          if (rect.width) clampApply(els.panel, rect.left, rect.top);
         }
       }
       delete els.fab.dataset.hwDragged;
@@ -1478,6 +1494,7 @@
     function isExpanded() { return els.panel.classList.contains('expanded'); }
     function setExpanded(on) {
       els.panel.classList.toggle('expanded', on);
+      els.panel.classList.remove('panelmoved'); // 每次切换先回到默认居中/停靠，拖动过才重新加
       els.expandbtn.textContent = on ? '收起面板' : '解析';
       els.expandbtn.dataset.tip = on ? '收起单题解析，回到面板' : '选一道题单独解析，不填写页面';
       if (on) {
@@ -1545,7 +1562,8 @@
       els.abtn.disabled = analyzing;
       paintAnalyzeSelection();
     });
-    const collectQuestionImages = q => HW.QuestionImages.collect(q, async src => {
+    /* 带分组标签收图（题干 / 选项 A / …）：模型要知道每张图属于哪一部分，否则多图题会张冠李戴。 */
+    const collectQuestionImages = q => HW.QuestionImages.loadGrouped(q, async src => {
       const result = await send('HW_READ_QUESTION_IMAGE', { src });
       if (!result?.ok) throw new Error(result?.error || '题图读取失败');
       return result.data;
@@ -1558,7 +1576,8 @@
       const qs = HW.questions || [];
       const q = qs[analyzeIndex];
       if (!q || analyzing) return;
-      if (HW.isReviewPage?.()) { els.aline.textContent = '当前是查看页，题目只读'; return; }
+      /* 查看页（已提交）也允许解析：解析只把题目发给 AI 看解释，不写页面、不入缓存，
+         不影响已交答案（2026-12-05 用户要求「允许解析」）。作答/提交仍禁用。 */
       analyzing = true;
       els.abtn.disabled = true;
       els.abtn.textContent = '解析中…';
@@ -1768,16 +1787,13 @@
           }
         }
         /* 题干信息不全（指课本页码、课堂内容、单元词汇等）：不当作可答题，直接交给人工 */
-        const blockedItems = [];
-        const usable = ignoreIncomplete ? items : items.filter((it) => {
+        const checked = ignoreIncomplete ? items : items.map((it) => {
           const why = HW.AIDetection?.incomplete?.(it.stem);
-          if (!why) return true;
-          blockedItems.push({ type: 'unknown', stem: it.stem, containerId: it.containerId,
-            reason: '题干信息不全（' + why + '），需要你补充材料或自己作答' });
-          return false;
+          if (!why) return it;
+          return { type: 'unknown', stem: it.stem, containerId: it.containerId,
+            reason: '题干信息不全（' + why + '），需要你补充材料或自己作答' };
         });
-        const bound = HW.AIDetection.bind(snapshot, usable);
-        blockedItems.forEach((b) => bound.pending.unshift(b));
+        const bound = HW.AIDetection.bind(snapshot, checked);
         bound.pending.forEach(q => { q.reason = q.reason.replace('AI 未能识别', '页面未能识别'); });
         /* 页面刚打开就自动读取时，异步渲染的答题区可能还没铺开（编辑框 0 高被跳过），
            表现为「可处理 0 题」且之后再不动。有可填控件却没识别成题时，稍后自动重读，
@@ -1933,8 +1949,10 @@
       rows = qs.map((q, i) => {
         const r = document.createElement('div');
         r.className = 'item';
-        r.innerHTML = `<span class="no">${i + 1}</span><span class="type t-${q.meta.type}"></span><span class="stem"></span><span class="st">待机</span>`;
-        r.querySelector('.type').textContent = TYPE_NAME[q.meta.type] || q.meta.type;
+        r.innerHTML = `<span class="no">${i + 1}</span><span class="type"></span><span class="stem"></span><span class="st">待机</span>`;
+        const type = r.querySelector('.type');
+        if (Object.hasOwn(TYPE_NAME, q.meta.type)) type.classList.add('t-' + q.meta.type);
+        type.textContent = TYPE_NAME[q.meta.type] || q.meta.type;
         r.querySelector('.stem').textContent = q.meta.stem.replace(/_{2,}/g, '＿＿').slice(0, 60);
         r.dataset.tip = '单击选中本题（展开面板可解析）；右键从本题开始答题';
         r.tabIndex = 0;
@@ -2226,12 +2244,6 @@
     HW.Panel.runHomework = runHomework;
 
     els.watch.addEventListener('click', toggleWatch);
-    els.watchmute.addEventListener('change', async () => {
-      const muted = els.watchmute.checked;
-      HW.Watch?.setMuted(muted);
-      const result = await send('SET_CONFIG', { watchMuted: muted });
-      if (!result?.ok) log('静音设置失败：' + (result?.error || '请刷新页面后重试'));
-    });
 
     function setBusy(busy) {
       els.detect.disabled = busy;
@@ -2422,11 +2434,6 @@
         const cfg = res?.config;
         if (cfg) {
           syncConfig(cfg);
-          // 旧版存的是数字档位（可能是已经删掉的 2.5/3/4），下拉会忽略不认识的 id 并保持「自动」
-          if (cfg.watchRate) els.rate.value = String(cfg.watchRate);
-          els.watchmute.checked = cfg.watchMuted !== false;
-          HW.Watch?.setMuted(els.watchmute.checked);
-          await send('SET_CONFIG', { watchMuted: els.watchmute.checked });
         } else if (res && res.error) {
           log('提示：' + res.error);
         }

@@ -26,8 +26,8 @@
   .skip{position:absolute;left:-9999px;top:8px;z-index:9;background:var(--surface);color:var(--text);padding:8px 12px;border:1px solid var(--line);border-radius:8px}
   .skip:focus{left:12px}
 
-  .app{display:grid;grid-template-columns:212px 1fr;min-height:100vh}
-  .side{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:2px;padding:22px 12px;background:var(--side);border-right:1px solid var(--line)}
+  .app{display:grid;grid-template-columns:212px minmax(0,1fr);min-height:100vh}
+  .side{position:sticky;top:0;height:100vh;display:flex;flex-direction:column;gap:4px;padding:22px 12px;background:var(--side);border-right:1px solid var(--line)}
   .brand{padding:0 10px 16px}
   .brand h1{margin:0;font-size:14px;font-weight:650;letter-spacing:-.01em}
   .brand p{margin:2px 0 0;font-size:12px;color:var(--muted)}
@@ -41,11 +41,22 @@
   .content{max-width:680px}
   [hidden]{display:none!important}
   .settings-select{min-width:0}
-  .field .settings-select{max-width:300px}
+  #sec-course .settings-select{max-width:320px}
+  body>.ddlist{max-height:min(188px,45vh)}
+  .settings-choices{display:flex;flex-wrap:wrap;gap:8px}
+  .settings-choices label{display:inline-flex;align-items:center;gap:8px;min-height:38px;padding:6px 10px;border:1px solid var(--line);border-radius:8px;color:var(--text-2);cursor:pointer}
+  .settings-choices label:hover,.settings-choices label:has(:checked){background:var(--ghost);color:var(--text)}
+  .settings-choices label:has(:checked){border-color:var(--dd-line)}
+  .settings-choices label:has(:disabled){opacity:.55;cursor:not-allowed}
+  .settings-choices input{margin:0;accent-color:#4b5563}
   .ddtrig:disabled{background:var(--ghost);color:var(--muted);cursor:not-allowed}
   h2{margin:0 0 16px;font-size:18px;font-weight:650;letter-spacing:-.015em;line-height:1.35;text-wrap:balance}
-  .card{border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);padding:20px 22px}
+  .card{border:1px solid var(--line);border-radius:var(--radius);background:var(--surface);padding:20px 24px}
   .hint{margin:0 0 10px;color:var(--text-2);text-wrap:pretty}
+  .setting-note{margin:8px 0 0;color:var(--text-2);font-size:12px;white-space:pre-line;overflow-wrap:anywhere}
+  .section-note{margin:0 0 16px}
+  .setting-details{margin-top:12px}
+  .setting-details>summary{cursor:pointer;color:var(--text);font-weight:500}
   .issue-list{list-style:none;margin:12px 0 24px;padding:0}
   .issue-history{margin-top:12px}
   .issue-history>summary{cursor:pointer;padding:10px 0;color:var(--text);font-weight:500}
@@ -54,34 +65,27 @@
   .issue-list summary{cursor:pointer;color:var(--text);overflow-wrap:anywhere}
   .issue-list small{display:block;margin:4px 0;color:var(--text-2);font-variant-numeric:tabular-nums}
   .issue-list pre{margin:10px 0 0;font:12px/1.7 system-ui,'Microsoft YaHei',sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--text-2)}
-  .diag-heading{margin:24px 0 10px;font-size:15px;font-weight:600}
+  .diag-block{margin-top:16px;padding-top:16px;border-top:1px solid var(--line-soft)}
+  .diag-heading{margin:0 0 8px;font-size:15px;font-weight:600}
   .diag-feedback a{color:var(--accent);text-underline-offset:3px;overflow-wrap:anywhere}
   #issueMsg:empty{display:none}
   .issue-pages{display:flex;gap:8px;align-items:center;margin-top:12px}
   .issue-pages[hidden]{display:none}
   .issue-pages span{color:var(--text-2);font-variant-numeric:tabular-nums}
 
-  .count{margin:0 0 14px;color:var(--text);font-variant-numeric:tabular-nums}
+  .count{margin:0 0 12px;color:var(--text);font-variant-numeric:tabular-nums}
   .check{display:flex;align-items:flex-start;gap:8px;margin:0 0 4px;cursor:pointer;color:var(--text-2)}
   .check input{margin:3px 0 0;cursor:pointer}
-  .check-row{display:flex;align-items:flex-start;gap:6px;margin:10px 0}
-  .check-row .check{flex:0 1 auto;margin:0}
-  .check-row>.help{margin-top:2px}
+  .check-row{display:grid;gap:4px;margin:12px 0}
+  .check-row .check{margin:0}
+  .check-row>.setting-note{margin:0 0 0 21px}
 
-  .kv{margin:0 0 18px;padding:0}
-  .kv>div{display:flex;gap:14px;padding:4px 0}
+  .kv{margin:0 0 16px;padding:0}
+  .kv>div{display:flex;gap:12px;padding:4px 0}
   .kv dt{margin:0;width:72px;color:var(--text-2)}
   .kv dd{margin:0;font-weight:550;font-variant-numeric:tabular-nums}
 
-  /* 刷课分区的下拉：与按钮同尺寸，原生控件只换边框和圆角 */
-  .field{display:flex;align-items:center;gap:14px;margin:0 0 14px}
-  .field label{flex:none;width:132px;color:var(--text-2)}
-  .field>.help{margin:0 -8px}
-  .field select{font:inherit;color:var(--text);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:7px 10px;min-width:180px;cursor:pointer;touch-action:manipulation}
-  .field select:hover{border-color:#c9d0da}
-  .field select:focus-visible{border-color:#64748b;outline:none;box-shadow:none}
-
-  .actions{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin-top:14px}
+  .actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:12px}
   .confirm .actions{margin-top:0}
   button{font:inherit;padding:7px 16px;border:1px solid transparent;border-radius:8px;background:var(--accent);color:#fff;cursor:pointer;touch-action:manipulation;
     transition:background-color .15s ease,border-color .15s ease,color .15s ease}
@@ -100,13 +104,8 @@
   a{color:var(--accent);text-underline-offset:2px;border-radius:4px}
   a:hover{color:var(--accent-hover)}
 
-  /* 问号悬浮提示：说明默认收起，悬停/聚焦问号才出现 */
-  button.help{display:inline-flex;align-items:center;justify-content:center;flex:none;width:16px;height:16px;margin-left:6px;padding:0;border:1px solid var(--line);border-radius:50%;background:var(--surface);color:var(--muted);font-size:11px;font-weight:600;line-height:1;vertical-align:middle;cursor:help;transition:none}
-  button.help:hover,button.help:active{background:var(--surface);border-color:var(--accent);color:var(--accent)}
-  button.help:disabled:hover{background:var(--surface)}
-  .hw-note{margin:0 0 12px;padding:10px 14px;border:1px solid var(--line);border-left:3px solid var(--accent);border-radius:8px;background:var(--side);color:var(--text-2);font-size:12px;line-height:1.9;white-space:pre-line;overflow-wrap:anywhere}
-
   .msg{margin-top:12px;min-height:20px;color:var(--text-2)}
+  .msg:empty{margin:0;min-height:0}
   .msg.ok{color:var(--ok)}
   .msg.err{color:var(--err)}
   .notes-heading{display:flex;align-items:baseline;gap:10px;margin:18px 0 8px;font-size:14px}
@@ -135,19 +134,19 @@
   .app-form legend{padding:0;margin-bottom:12px;font-size:14px;font-weight:600}
   /* 分组小标题：把一页里不同用途的项分开，扫一眼就知道在改哪一块。
      每页第一个不带分隔线（.top），免得标题下面立刻又出现一条线。 */
-  .group-head{display:flex;align-items:baseline;gap:10px;margin:20px 0 10px;padding-top:18px;border-top:1px solid var(--line,#E3E8EF);font-size:12.5px;font-weight:600;color:var(--text-2);letter-spacing:.02em}
-  .group-head.top{margin-top:4px;padding-top:0;border-top:0}
-  .group-head .help{flex:none;margin-left:-4px}
+  .group-head{display:flex;flex-wrap:wrap;align-items:baseline;gap:4px 12px;margin:16px 0 12px;padding-top:16px;border-top:1px solid var(--line);font-size:12.5px;font-weight:600;color:var(--text-2);letter-spacing:.02em}
+  .group-head.top{margin-top:0;padding-top:0;border-top:0}
   .inline-num{display:inline-flex;align-items:center;gap:8px;color:var(--text)}
   .inline-num input{width:64px;height:38px;padding:0 10px;border:1.5px solid #CBD5E1;border-radius:8px;font:inherit;font-size:13px;color:var(--text);background:#fff;box-sizing:border-box}
   .inline-num em{font-style:normal;color:var(--text-2);white-space:nowrap}
-  .app-form .app-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px}
-  .app-form .app-field{position:relative;min-width:0;margin-bottom:14px}
-  .app-form .app-field>label,.app-form .app-field>.field-label{display:block;margin-bottom:5px;color:var(--text-2)}
-  .app-form .app-field>.help{position:absolute;top:1px;right:0;margin-left:0}
-  .app-form input:not([type=checkbox]),.app-form select{width:100%;min-height:36px;padding:7px 10px;border:1px solid #cbd2dc;border-radius:8px;background:var(--surface);color:var(--text);font:inherit}
-  .app-form input:not([type=checkbox]):hover,.app-form select:hover{border-color:#9ba7b7}
-  .app-form input:not([type=checkbox]):focus,.app-form select:focus{border-color:#64748b;outline:none;box-shadow:none}
+  .app-form .app-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 16px}
+  .app-grid+.app-grid,.app-grid+.app-field,.app-grid+.app-field[hidden]+.app-field{margin-top:12px}
+  .app-field{min-width:0;margin-bottom:12px}
+  .app-grid>.app-field{margin-bottom:0}
+  .app-field>label,.app-field>.field-label{display:block;margin-bottom:4px;color:var(--text-2)}
+  .app-form input:not([type=checkbox],[type=radio]),.app-form select{width:100%;min-height:36px;padding:7px 10px;border:1px solid #cbd2dc;border-radius:8px;background:var(--surface);color:var(--text);font:inherit}
+  .app-form input:not([type=checkbox],[type=radio]):hover,.app-form select:hover{border-color:#9ba7b7}
+  .app-form input:not([type=checkbox],[type=radio]):focus,.app-form select:focus{border-color:#64748b;outline:none;box-shadow:none}
   .app-form input:disabled,.app-form select:disabled{background:var(--ghost);color:var(--muted);cursor:not-allowed}
   .app-form .input-field{--input-top:14px;position:relative;padding-top:var(--input-top)}
   .app-form .app-grid .input-field{--input-top:26px}
@@ -160,15 +159,15 @@
   .app-form .input-field input:focus{border-color:#64748b;outline:none;box-shadow:none}
   .app-form .input-field .dd.settings-select .ddtrig{height:38px;padding:0 12px;border:1.5px solid #CBD5E1;border-radius:8px;background:#fff;font-size:13px;box-sizing:border-box}
   .app-form .input-field .dd.settings-select .ddtrig:hover{border-color:#94A3B8}
-  .app-form .input-field .dd.settings-select .ddtrig:focus-visible{border-color:#64748b;box-shadow:none}
+  .app-form .input-field .dd.settings-select .ddtrig:focus-visible{border-color:#475569}
   .app-form .input-field .dd.settings-select .ddtrig:disabled{background:#EEF1F5;border-color:#CBD5E1}
   .app-form .input-field .dd.settings-select+label{top:var(--input-top);transform:translateY(-100%) scale(.9);transform-origin:left bottom;color:#374151}
-  .app-form .check{margin:10px 0}
   .app-form .app-note{margin:6px 0 0;color:var(--text-2);font-size:12px;overflow-wrap:anywhere}
-  .app-form .app-detail{margin-top:18px;padding-top:14px;border-top:1px solid var(--line-soft)}
+  .app-form .app-detail{margin-top:16px;padding-top:12px;border-top:1px solid var(--line-soft)}
   .app-form .app-detail>summary{cursor:pointer;font-weight:500}
   .app-form .app-detail[open]>summary{margin-bottom:14px}
   .app-form .app-keys{list-style:none;margin:12px 0 0;padding:0}
+  .app-form .app-keys:empty{margin:0}
   .app-form .app-keys li{display:flex;gap:12px;align-items:center;padding:12px 0;border-bottom:1px solid var(--line-soft)}
   .app-form .app-keys li:last-child{border-bottom:0}
   .app-form .app-key-info{flex:1;min-width:0;overflow-wrap:anywhere}
@@ -177,7 +176,7 @@
   .app-form .app-key-info .active{color:var(--ok)}
   .app-form .app-key-actions{display:flex;gap:6px;flex:none}
   .app-form .app-key-actions button{padding:5px 10px}
-  .app-form .app-save{margin-top:22px}
+  .app-form .app-save{margin-top:20px}
   @media (prefers-reduced-motion:reduce){
     .side button,button{transition:none}
     .update-progress progress::-webkit-progress-value{transition:none}
@@ -185,15 +184,13 @@
   }
   @media (max-width:720px){
     .app{grid-template-columns:1fr}
-    .side{position:static;height:auto;flex-direction:row;align-items:center;gap:4px;padding:10px 12px;border-right:0;border-bottom:1px solid var(--line);flex-wrap:wrap}
-    .brand{padding:0 10px 0 2px}
+    .side{position:static;height:auto;flex-direction:row;align-items:center;gap:4px;padding:12px;border-right:0;border-bottom:1px solid var(--line);flex-wrap:wrap}
+    .side button{flex:1 1 0;text-align:center;white-space:nowrap;padding-inline:4px}
+    .brand{flex:1 0 100%;padding:0 4px 4px}
     .brand p{display:none}
     .main{padding:20px 16px 40px}
-    .app-form .app-grid{grid-template-columns:1fr;gap:0}
-    .field{position:relative;flex-direction:column;align-items:stretch;gap:6px}
-    .field label{width:auto}
-    .field>.help{position:absolute;top:1px;right:0;margin:0}
-    .field .settings-select{max-width:none}
+    .card{padding:16px}
+    .app-form .app-grid{grid-template-columns:1fr}
     .app-form .app-keys li{gap:8px}
     .app-form .actions{gap:8px}
   }
@@ -207,44 +204,44 @@
       <h1>作业助手</h1>
       <p>工具设置</p>
     </div>
-    <button type="button" data-sec="app" aria-controls="sec-app" aria-current="true">答题</button>
+    <button type="button" data-sec="api" data-engine="api" aria-controls="sec-app" aria-current="true">API 答题</button>
+    <button type="button" data-sec="web" data-engine="bridge" aria-controls="sec-app">网页答题</button>
     <button type="button" data-sec="course" aria-controls="sec-course">刷课与任务</button>
     <button type="button" data-sec="upd" aria-controls="sec-upd">更新</button>
-    <button type="button" data-sec="other" aria-controls="sec-other">其他</button>
+    <button type="button" data-sec="other" aria-controls="sec-other">维护</button>
   </nav>
   <main class="main" id="main">
     <div class="content">
       <section id="sec-app" class="card" aria-labelledby="h-app">
-        <h2 id="h-app">答题<button type="button" class="help" aria-label="说明" data-tip="设置答题引擎、API Key 与答题偏好。
-题目会发送至所选 AI 服务，请核对参考答案后自行提交。">?</button></h2>
+        <h2 id="h-app">API 答题</h2>
+        <p class="setting-note section-note">题目会发送至所选 AI 服务，请核对参考答案后自行提交。</p>
         <form id="appForm" class="app-form">
           <fieldset id="appFields" disabled>
-            <div class="group-head top">引擎</div>
-            <div class="app-grid">
-              <div class="app-field">
-                <label for="engine">答题引擎</label>
-                <select id="engine"><option value="api">API（需 Key）</option><option value="bridge">免费模式（网页版）</option></select>
-              </div>
-              <div class="app-field">
-                <label for="subjMode">简答题已有内容时</label>
-                <select id="subjMode">
-                  <option value="ask">每次开始时询问（推荐）</option>
-                  <option value="keep">保留已有内容，跳过</option>
-                  <option value="rewrite">清空已有内容，重新生成</option>
-                </select>
-              </div>
+            <input type="hidden" id="engine">
+            <div class="group-head top">答题偏好</div>
+            <div class="app-field">
+              <span class="field-label" id="subjModeLabel">简答题已有内容时</span>
+              <select id="subjMode" data-choices aria-labelledby="subjModeLabel">
+                <option value="ask">每次开始时询问（推荐）</option>
+                <option value="keep">保留已有内容，跳过</option>
+                <option value="rewrite">清空已有内容，重新生成</option>
+              </select>
+            </div>
+            <div class="check-row">
+              <label class="check"><input type="checkbox" id="rewriteConfirm" aria-describedby="rewriteNote" checked> 单题重问时先确认</label>
+              <p class="setting-note" id="rewriteNote">新答案与页面已填不同时只提示，再点一次重问才覆盖。</p>
             </div>
 
             <fieldset id="apiFields">
               <div class="group-head">接口与 API Key</div>
               <div class="app-field">
                 <div class="input-field">
-                  <input id="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder=" " aria-describedby="keyStatus">
+                  <input id="apiKey" type="password" autocomplete="off" spellcheck="false" placeholder=" " aria-describedby="keyStatus keyNote">
                   <label for="apiKey">粘贴 API Key</label>
                 </div>
-                <button type="button" class="help" aria-label="说明" data-tip="Key 会保存在本机插件存储中，能读取浏览器数据或操作本机的人、程序可能获得它。
-临时使用不会加入已保存列表，当前 Key 仍会写入本机配置。">?</button>
                 <p class="app-note" id="keyStatus">正在读取当前 Key…</p>
+                <p class="setting-note" id="keyNote">Key 会保存在本机插件存储中，能读取浏览器数据或操作本机的人、程序可能获得它。
+自动识别会把 Key 发给多个候选服务商验证。临时使用不会加入已保存列表，当前 Key 仍会写入本机配置。</p>
                 <p class="app-note">还没有 API Key？可前往 <a href="https://platform.deepseek.com/" target="_blank" rel="noopener noreferrer">DeepSeek 平台</a>获取。</p>
               </div>
               <div class="actions">
@@ -253,7 +250,7 @@
                 <button type="button" class="ghost" id="clearKey">停用当前 Key</button>
               </div>
               <div class="confirm" id="keyConfirm" hidden>
-                <p>确认了解上面的存储风险后，可识别并记住 Key；也可以只临时使用。</p>
+                <p>自动识别会把 Key 发给多个候选服务商验证。要限定服务商，请展开「手动配置接口」，选好接口类型、地址和模型，再点「临时使用」。</p>
                 <div class="actions">
                   <button type="button" id="keyConfirmSave">了解并记住</button>
                   <button type="button" class="ghost" id="keyConfirmTemp">临时使用</button>
@@ -263,38 +260,41 @@
               <div class="msg" id="keyMsg" role="status" aria-live="polite"></div>
               <ul class="app-keys" id="savedKeys" aria-label="已保存的 API Key"></ul>
               <details class="app-detail" id="apiDetails">
-                <summary>手动配置接口<button type="button" class="help" aria-label="说明" data-tip="通常只需粘贴 Key 后点「识别并记住」，插件会自动匹配接口与模型。
-自定义接口在这里填写，再点下方「保存设置」。">?</button></summary>
+                <summary>手动配置接口</summary>
+                <p class="setting-note section-note">通常只需粘贴 Key 后点「识别并记住」，插件会自动匹配接口与模型。
+自定义接口在这里填写，再点下方「保存设置」。</p>
                 <div class="app-grid">
                   <div class="app-field">
                     <label for="provider">接口类型</label>
                     <select id="provider"><option value="auto">自动识别（推荐）</option><option value="openai">OpenAI 兼容</option><option value="anthropic">Anthropic Messages</option></select>
+                    <p class="app-note" id="providerHint"></p>
                   </div>
-                  <div class="app-field"><div class="input-field"><select id="model"><option value="deepseek-flash">deepseek-flash</option></select><label for="model">模型名 / 接入点</label></div></div>
-                <p class="app-note" id="modelHint"></p>
-                <div class="app-field" id="modelCustomField" hidden><div class="input-field"><input id="modelCustom" placeholder=" " spellcheck="false"><label for="modelCustom">自定义模型名</label></div></div>
+                  <div class="app-field">
+                    <div class="input-field"><select id="model"><option value="deepseek-flash">deepseek-flash</option></select><label for="model">模型名 / 接入点</label></div>
+                    <p class="app-note" id="modelHint"></p>
+                  </div>
                 </div>
+                <div class="app-field" id="modelCustomField" hidden><div class="input-field"><input id="modelCustom" placeholder=" " spellcheck="false"><label for="modelCustom">自定义模型名</label></div></div>
                 <div class="app-field"><div class="input-field"><input id="baseURL" type="url" placeholder="https://api.deepseek.com/v1" spellcheck="false"><label for="baseURL">接口地址 baseURL</label></div></div>
-                <p class="app-note" id="providerHint"></p>
                 <div class="actions"><button type="button" class="ghost" id="test">测试连接</button></div>
                 <div class="msg" id="testMsg" role="status" aria-live="polite"></div>
               </details>
             </fieldset>
 
             <fieldset id="bridgeFields" hidden>
-              <div class="group-head">免费模式<button type="button" class="help" aria-label="说明" data-tip="连续题目沿用当前对话，每次读取本题的新回复。
-如遇登录或验证，请在对应 AI 页面手动处理；每题约 10～40 秒。">?</button></div>
+              <div class="group-head">网页服务</div>
+              <p class="setting-note section-note">连续题目沿用当前对话，每次读取本题的新回复。
+如遇登录或验证，请在对应 AI 页面手动处理。每题约 10～40 秒。</p>
               <div class="app-grid">
                 <div class="app-field">
-                  <label for="bridgeProvider">提供方</label>
-                  <select id="bridgeProvider"><option value="doubao">豆包（网页版）</option><option value="deepseek">DeepSeek（网页版）</option></select>
-                  <button type="button" class="help" aria-label="说明" data-tip="两者都免费，都用你自己已登录的网页会话，无需 API Key。">?</button>
+                  <span class="field-label" id="bridgeProviderLabel">提供方</span>
+                  <select id="bridgeProvider" data-choices aria-labelledby="bridgeProviderLabel" aria-describedby="bridgeProviderNote"><option value="doubao">豆包（网页版）</option><option value="deepseek">DeepSeek（网页版）</option></select>
+                  <p class="setting-note" id="bridgeProviderNote">使用你已登录的网页会话，无需 API Key。</p>
                 </div>
                 <div class="app-field">
-                  <label for="bridgeViewMode">打开方式</label>
-                  <select id="bridgeViewMode"><option value="split">分屏模式</option><option value="window">新窗口模式</option></select>
-                  <button type="button" class="help" aria-label="说明" data-tip="点击「开始」时自动打开并复用所选 AI 页面。
-浏览器不支持自动分屏时使用新窗口。">?</button>
+                  <span class="field-label" id="bridgeViewModeLabel">打开方式</span>
+                  <select id="bridgeViewMode" data-choices aria-labelledby="bridgeViewModeLabel" aria-describedby="bridgeViewModeNote"><option value="split">分屏模式</option><option value="window">新窗口模式</option></select>
+                  <p class="setting-note" id="bridgeViewModeNote">点击「开始」时打开并复用所选 AI 页面。浏览器不支持分屏时使用新窗口。</p>
                 </div>
               </div>
               <div class="app-grid">
@@ -302,10 +302,6 @@
                 <div class="app-field"><div class="input-field"><input id="delayMax" type="number" min="1.5" step="0.5" value="8" placeholder=" " required><label for="delayMax">每题间隔上限（秒）</label></div></div>
               </div>
             </fieldset>
-            <div class="check-row">
-              <label class="check"><input type="checkbox" id="rewriteConfirm" checked> 单题重问时先确认</label>
-              <button type="button" class="help" aria-label="说明" data-tip="新答案与页面已填不同时只提示，再点一次重问才覆盖。">?</button>
-            </div>
             <div class="actions app-save"><button type="submit" id="save">保存设置</button></div>
           </fieldset>
           <div class="msg" id="msg" role="status" aria-live="polite">正在读取设置…</div>
@@ -313,13 +309,13 @@
       </section>
 
       <section id="sec-course" class="card" aria-labelledby="h-course" hidden>
-        <h2 id="h-course">刷课与任务<button type="button" class="help" aria-label="说明" data-tip="刷课与任务跟进都作用于「中国共产党简史」这类课程页。
-刷课只放视频；任务跟进逐个完成随堂练习、投票、讨论等任务（面板里开始）。">?</button></h2>
+        <h2 id="h-course">刷课与任务</h2>
+        <p class="setting-note section-note">刷课与任务跟进都在课程页使用。刷课播放视频，任务跟进处理随堂练习、投票、讨论等任务，均从面板启动。</p>
 
         <div class="group-head top">刷课</div>
         <div class="app-field">
           <label for="watchSections">每门课程处理节数</label>
-          <select id="watchSections">
+          <select id="watchSections" aria-describedby="watchSectionsNote">
             <option value="0">整门课程（不限定节数）</option>
             <option value="1">前 1 节</option>
             <option value="2">前 2 节</option>
@@ -332,8 +328,7 @@
             <option value="9">前 9 节</option>
             <option value="10">前 10 节</option>
           </select>
-          <button type="button" class="help" aria-label="说明" data-tip="面板里的「开始刷课」按这里设置的节数执行，不用再在面板上勾选项。
-选「前 N 节」时只处理进度低于 35% 的课程，每门从第一节起连续完成 N 节；口语小节按例外单列。">?</button>
+          <p class="setting-note" id="watchSectionsNote">面板会使用这里的节数。选「前 N 节」时，只处理进度低于 35% 的课程，从第一节起连续完成 N 节。口语小节按例外单列。</p>
         </div>
         <div class="msg" id="watchMsg" role="status" aria-live="polite"></div>
 
@@ -342,12 +337,12 @@
             <div class="group-head">任务跟进<span class="notes-range">抢答策略、接管时长在面板里设</span></div>
             <div class="app-field">
               <label for="taskHostMin">刷新间隔</label>
-              <span class="inline-num"><input id="taskHostMin" type="number" min="1" max="30" step="1" value="1"><em>分钟刷新一次任务列表</em></span>
-              <button type="button" class="help" aria-label="说明" data-tip="只在托管中生效：到点重新读一遍任务列表，有新任务继续处理。">?</button>
+              <span class="inline-num"><input id="taskHostMin" type="number" min="1" max="30" step="1" value="1" aria-describedby="taskHostNote"><em>分钟刷新一次任务列表</em></span>
+              <p class="setting-note" id="taskHostNote">仅在托管期间生效。到点会重新读取任务列表，继续处理新任务。</p>
             </div>
             <div class="check-row">
-              <label class="check"><input type="checkbox" id="ignoreIncomplete"> 信息不全的题也照写（如「第 256 页练习」「本单元单词」；抢答题不受影响）</label>
-              <button type="button" class="help" aria-label="说明" data-tip="默认关闭：题干指到课本页码、课堂讲授内容等就直接留给你。开启后交给 AI 照写，风险自负。">?</button>
+              <label class="check"><input type="checkbox" id="ignoreIncomplete" aria-describedby="incompleteNote"> 信息不全的题也照写（如「第 256 页练习」「本单元单词」；抢答题不受影响）</label>
+              <p class="setting-note" id="incompleteNote">默认留给你处理。开启后交给 AI 作答，请核对结果，风险自负。</p>
             </div>
             <div class="actions app-save"><button type="submit" id="taskSave">保存任务设置</button></div>
           </fieldset>
@@ -357,13 +352,12 @@
 
       <!-- hw-upd-start -->
       <section id="sec-upd" class="card" aria-labelledby="h-upd" hidden>
-        <h2 id="h-upd">更新<button type="button" class="help" aria-label="说明" data-tip="进入本页会自动检查一次（1 小时内不重复联网）。
-检查出新版后，点「更新」即可下载、校验并替换；失败会自动重试一次，再失败恢复旧版（作业页面需 F5）。
-点「更新」提示“更新组件尚未连接”时，说明这台电脑还没装更新组件：点「运行」看安装步骤，按提示运行插件目录里的 install-updater.cmd，只做一次。">?</button></h2>
+        <h2 id="h-upd">更新</h2>
+        <p class="setting-note section-note">打开本页会自动检查一次，1 小时内不重复联网。</p>
         <div class="group-head top">检查更新</div>
         <div class="check-row">
-          <label class="check"><input type="checkbox" id="updAuto" checked> 后台自动更新</label>
-          <button type="button" class="help" aria-label="说明" data-tip="后台每小时检查一次，任务空闲时自动装上新版（答题、识题、解析和刷课中暂缓；失败不弹窗）。">?</button>
+          <label class="check"><input type="checkbox" id="updAuto" aria-describedby="updAutoNote" checked> 后台自动更新</label>
+          <p class="setting-note" id="updAutoNote">每小时检查一次，空闲时安装。答题、识题、解析和刷课期间暂缓，失败时不弹窗。</p>
         </div>
         <dl class="kv">
           <div><dt>当前版本</dt><dd id="updCurrent">…</dd></div>
@@ -395,6 +389,11 @@
           </div>
         </div>
 
+        <details class="setting-details">
+          <summary>更新与安装说明</summary>
+          <p class="setting-note">发现新版后，点击「更新」即可下载、校验并替换。失败时自动重试一次，再失败会恢复旧版。更新后在作业页面按 F5。
+如果提示「更新组件尚未连接」，点击「运行」查看步骤，再按提示运行插件目录里的 install-updater.cmd，安装一次即可。</p>
+        </details>
         <div class="group-head">更新内容<span class="notes-range">功能最近 3 个版本，修复最新 1 个版本</span></div>
         <ul class="notes-list" id="notesFeatures"></ul>
         <ul class="notes-list" id="notesFixes"></ul>
@@ -402,14 +401,14 @@
       <!-- hw-upd-end -->
 
       <section id="sec-other" class="card" aria-labelledby="h-other" hidden>
-        <h2 id="h-other">其他</h2>
+        <h2 id="h-other">维护</h2>
 
-        <div class="group-head top">记忆<button type="button" class="help" aria-label="说明" data-tip="插件会把每道题的 AI 答案记在本机（答题记忆），同一题再次作答时直接使用；某道题一直答错时，清除后重新作答。
-清除只删答题记忆，不改动页面上已填写的答案，也不影响 API Key 与接口配置。">?</button></div>
+        <div class="group-head top">记忆</div>
+        <p class="setting-note section-note">答题记忆保存在本机，同一题会复用答案。持续答错时可清除后重试。清除答题记忆不会改动已填写的答案、API Key 或接口配置。</p>
         <p class="count" id="memCount" role="status" aria-live="polite">正在读取记忆条数…</p>
         <div class="check-row">
-          <label class="check"><input id="memNever" type="checkbox"> 以后不再提示</label>
-          <button type="button" class="help" aria-label="说明" data-tip="点「清除答题记忆」直接清除，不显示确认。">?</button>
+          <label class="check"><input id="memNever" type="checkbox" aria-describedby="memNeverNote"> 以后不再提示</label>
+          <p class="setting-note" id="memNeverNote">勾选后，点击「清除答题记忆」会直接清除。</p>
         </div>
         <div class="actions">
           <button type="button" id="memClear">清除答题记忆</button>
@@ -425,38 +424,44 @@
 
         <div class="group-head">诊断</div>
         <div class="check-row">
-          <label class="check"><input type="checkbox" id="diagnosticsEnabled" disabled> 记录诊断</label>
-          <button type="button" class="help" aria-label="说明" data-tip="默认关闭。开启后才记录异常与页面现场。
-关闭后不再新增，已有记录仍可查看和导出。">?</button>
+          <label class="check"><input type="checkbox" id="diagnosticsEnabled" aria-describedby="diagnosticsNote" disabled> 记录诊断</label>
+          <p class="setting-note" id="diagnosticsNote">开启后记录异常与页面现场。关闭后，已有记录仍可查看和导出。</p>
         </div>
         <div class="msg" id="diagnosticsMsg" role="status" aria-live="polite"></div>
-        <div class="diag-feedback" aria-labelledby="diagFeedbackHeading">
-          <h3 class="diag-heading" id="diagFeedbackHeading">题目问题反馈<button type="button" class="help" aria-label="说明" data-tip="1. 先勾选「记录诊断」，再回到出错的作业页面。
-2. 对做错或填写异常的题目重新作答一遍，让问题再次出现。
-3. 回到这里点「导出异常记录」，将导出的 JSON 文件作为附件发送至反馈邮箱，并说明哪道题出错、预期答案是什么。
-4. 最好同时附上题目截图，包含完整题干、选项、插件填写的答案，以及平台显示的正确答案（如有），截图自行添加到邮件附件。
-发送前请检查文件和截图，遮挡姓名、学号、手机号、密码、API Key 等个人或敏感信息。诊断在本机记录，是否发送由你决定。">?</button></h3>
+        <div class="diag-block diag-feedback" aria-labelledby="diagFeedbackHeading">
+          <h3 class="diag-heading" id="diagFeedbackHeading">题目问题反馈</h3>
           <p class="hint">反馈邮箱：<a href="mailto:wantoecho545@gmail.com">wantoecho545@gmail.com</a></p>
+          <p class="count" id="issueCount" role="status" aria-live="polite">正在读取异常记录…</p>
+          <div class="actions">
+            <button type="button" id="issueExport">导出异常记录</button>
+            <button type="button" class="ghost" id="issueRefresh">刷新</button>
+            <button type="button" class="ghost" id="issueClear">清空记录</button>
+          </div>
+          <div class="msg" id="issueMsg" role="status" aria-live="polite"></div>
+          <details class="issue-history">
+            <summary>查看异常记录</summary>
+            <ol class="issue-list" id="issueList" aria-label="异常记录"></ol>
+          </details>
+          <div class="issue-pages" id="issuePages" hidden><button type="button" class="ghost" id="issuePrev">上一页</button><span id="issuePageLabel"></span><button type="button" class="ghost" id="issueNext">下一页</button></div>
+          <details class="setting-details">
+            <summary>反馈步骤与注意事项</summary>
+            <p class="setting-note">1. 勾选「记录诊断」，回到出错的作业页面。
+2. 重新作答，让做错或填写异常的问题再次出现。
+3. 回来点击「导出异常记录」，将 JSON 文件作为附件发到反馈邮箱，说明出错的题和预期答案。
+4. 建议附上题目截图，包含完整题干、选项、插件填写的答案和平台显示的正确答案（如有）。
+发送前检查文件和截图，遮挡姓名、学号、手机号、密码、API Key 等个人或敏感信息。诊断记录保存在本机，是否发送由你决定。</p>
+          </details>
         </div>
-        <p class="count" id="issueCount" role="status" aria-live="polite">正在读取异常记录…</p>
-        <div class="actions">
-          <button type="button" id="issueExport">导出异常记录</button>
-          <button type="button" class="ghost" id="issueRefresh">刷新</button>
-          <button type="button" class="ghost" id="issueClear">清空记录</button>
-        </div>
-        <div class="msg" id="issueMsg" role="status" aria-live="polite"></div>
-        <details class="issue-history">
-          <summary>查看异常记录</summary>
-          <ol class="issue-list" id="issueList" aria-label="异常记录"></ol>
-        </details>
-        <div class="issue-pages" id="issuePages" hidden><button type="button" class="ghost" id="issuePrev">上一页</button><span id="issuePageLabel"></span><button type="button" class="ghost" id="issueNext">下一页</button></div>
-        <h3 class="diag-heading">页面结构<button type="button" class="help" aria-label="说明" data-tip="将最近访问的页面结构导出为 JSON，保留题目结构、同源框架和字体诊断信息，过滤脚本、表单内容及网址参数。
+        <div class="diag-block">
+          <h3 class="diag-heading">页面结构</h3>
+          <p class="setting-note" id="diagExportNote">将最近访问的页面结构导出为 JSON，保留题目结构、同源框架和字体诊断信息，过滤脚本、表单内容及网址参数。
 请先打开需要排查的页面（悬浮球能打开即可），再回到这里导出；没有悬浮球的站点会请求该站点的访问权限，用于临时注入采集脚本。
-脱敏无法识别所有个人信息，发送前请检查文件内容。">?</button></h3>
-        <div class="actions">
-          <button type="button" id="diagExport">导出页面结构</button>
+脱敏无法识别所有个人信息，发送前请检查文件内容。</p>
+          <div class="actions">
+            <button type="button" id="diagExport" aria-describedby="diagExportNote">导出页面结构</button>
+          </div>
+          <div class="msg" id="diagMsg" role="status" aria-live="polite"></div>
         </div>
-        <div class="msg" id="diagMsg" role="status" aria-live="polite"></div>
       </section>
     </div>
   </main>

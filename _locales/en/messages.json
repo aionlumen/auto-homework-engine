@@ -3,6 +3,6 @@
     "message": "作业助手"
   },
   "extensionDescription": {
-    "message": "Helps users extract questions, generate reference answers, and fill forms for review. Users submit manually."
+    "message": "Helps extract questions, generate reference answers, and complete supported tasks in Chaoxing courses."
   }
 }

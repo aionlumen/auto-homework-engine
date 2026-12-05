@@ -32,6 +32,19 @@ function fixture(){
   console.log('PASS 旧循环迟到收尾不影响新一轮');
 }
 {
+  const f=fixture();let finishRecording;
+  f.context.multi={index:0,courses:[{key:'current'}]};
+  const reported=[];
+  f.context.reportCourseDone=async key=>reported.push(key);
+  f.context.recordWatchSkip=()=>new Promise(resolve=>{finishRecording=resolve;});
+  f.start();f.pending[0].reject(Error('旧循环出错'));await flush();
+  f.start();finishRecording();await flush();
+  assert.equal(f.context.on,true);
+  assert.deepEqual(reported,[]);
+  f.pending[1].resolve();await flush();
+  console.log('PASS 旧循环的异常记录晚于重启完成时，不结束新一轮或上报课程跳过');
+}
+{
   const f=fixture();f.start();
   f.pending[0].reject(Object.assign(Error('请人工验证'),{code:'HW_VERIFICATION_REQUIRED'}));await flush();
   assert.equal(f.context.on,false);

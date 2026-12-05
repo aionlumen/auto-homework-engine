@@ -445,26 +445,23 @@ async function browserChecks() {
     for (let i = 0; i < 100; i++) { if (fn()) return; await wait(20); }
     throw new Error('UI wait timed out');
   };
-  await check('面板与刷课复用中性灰选中态，输入聚焦不增加外圈', async () => {
+  await check('面板保持中性灰选中态，刷课使用默认播放设置', async () => {
     await until(() => ui.querySelector('.apisec').getBoundingClientRect().height > 0);
     const input = ui.querySelector('.keyinput');
     input.focus(); await wait(200);
     ok(getComputedStyle(input).outlineStyle === 'none' && getComputedStyle(input).boxShadow === 'none');
     input.blur();
-    for (const selector of ['.modeslot .ddtrig', '.rateslot .ddtrig']) {
-      setExternalConfig({ engine: 'api', panelMode: selector.includes('rateslot') ? 'watch' : 'homework' });
-      const trigger = ui.querySelector(selector);
-      await until(() => trigger.getBoundingClientRect().height > 0);
-      trigger.click();
-      const option = ui.querySelector('.ddlist:not(.hidden) [aria-selected="true"]');
-      ok(option, '没有显示下拉选项');
-      const color = getComputedStyle(option).backgroundColor.match(/\d+/g).map(Number);
-      ok(Math.max(...color) - Math.min(...color) < 15, '下拉选中项仍是蓝色');
-      ok(getComputedStyle(trigger).outlineStyle === 'none', '下拉框仍有外圈');
-      trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
-    }
-    const color = getComputedStyle(ui.querySelector('.watchmute')).accentColor.match(/\d+/g).map(Number);
-    ok(Math.max(...color) - Math.min(...color) < 40, '刷课勾选态仍是蓝色');
+    const trigger = ui.querySelector('.modeslot .ddtrig');
+    trigger.click();
+    const option = ui.querySelector('.ddlist:not(.hidden) [aria-selected="true"]');
+    ok(option, '没有显示下拉选项');
+    const color = getComputedStyle(option).backgroundColor.match(/\d+/g).map(Number);
+    ok(Math.max(...color) - Math.min(...color) < 15, '下拉选中项仍是蓝色');
+    ok(getComputedStyle(trigger).outlineStyle === 'none', '下拉框仍有外圈');
+    trigger.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }));
+    setExternalConfig({ engine: 'api', panelMode: 'watch' });
+    await until(() => !ui.querySelector('.watchview').classList.contains('hidden'));
+    ok(!ui.querySelector('.rateslot, .watchmute'), '刷课面板仍显示倍速或静音控件');
     setExternalConfig({ engine: 'api', panelMode: 'homework' });
   });
   await check('主面板保留 Key 并移除二次判断开关，首次保存仍提示风险', async () => {
@@ -820,7 +817,7 @@ async function browserChecks() {
     delete window.bridgeSplitResult;
     await setPanelMode('homework');ok(ui.querySelector('.bridgebar').classList.contains('hidden'));
   });
-  await check('课程名后显示预计用时，完成课程默认折叠；延迟进度和倍速变化保留勾选', async () => {
+  await check('课程名后显示预计用时，完成课程默认折叠，进度和用时更新保留勾选', async () => {
     const extra = document.createElement('div');
     extra.id = 'localCourseFixture';
     extra.innerHTML = [
@@ -857,13 +854,10 @@ async function browserChecks() {
     await until(() => completed.contains(row(2)));
     ok(completed.open && row(0).querySelector('input').checked && !row(2).querySelector('input').checked);
     ok(ui.querySelector('.watchbtn').textContent === '开始刷 1 门');
-    ui.querySelector('.rateslot .ddtrig').click();
-    ui.querySelector('.ddlist:not(.hidden) [data-id="1"]').click();
-    await until(() => row(0).querySelector('.ctime').textContent.includes('16 分钟'));
     const course = HW.Watch.courseLinks()[0], key = HW.Watch.courseTimeKey(course);
     await chrome.storage.local.set({ [key]: { schema: 2, samples: [120,120,120] } });
     testStorageListeners.forEach(fn => fn({ [key]: { newValue: testStore[key] } }, 'local'));
-    await until(() => row(0).querySelector('.ctime').textContent.includes('4 分钟'));
+    await until(() => row(0).querySelector('.ctime').textContent.includes('2 分钟'));
     ok(row(0).querySelector('input').checked, '用时更新丢掉已选课程');
     completed.querySelector('summary').click();
     ok(!completed.open);

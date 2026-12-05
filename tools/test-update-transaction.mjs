@@ -80,6 +80,7 @@ const run = (root, transactionId, fetchImpl, confirmImpl) => runUpdateTransactio
   const result = await run(root, id, remote.fetchImpl, async () => true);
   assert.equal(result.phase, 'complete');
   assert.equal(result.updated, true);
+  assert.equal(result.settingsReady, true);
   assert.equal(result.latest, NEXT);
   assert.equal(result.downloadedFiles, result.totalFiles);
   assert.equal(result.totalFiles, Object.keys(files).length);
@@ -115,6 +116,7 @@ const run = (root, transactionId, fetchImpl, confirmImpl) => runUpdateTransactio
   const result = await run(root, id, remote.fetchImpl, async (candidate) => { attempts.push(candidate.attempt); return candidate.attempt === 2; });
   assert.equal(result.phase, 'complete');
   assert.deepEqual(attempts, [1]);
+  assert.equal(result.settingsReady, false);
   assert.equal(result.attempt, 1);
   assert.equal(result.downloadedFiles, result.totalFiles);
   assert.equal(result.totalFiles, Object.keys(files).length);
@@ -130,6 +132,7 @@ const run = (root, transactionId, fetchImpl, confirmImpl) => runUpdateTransactio
   const result = await run(root, id, remote.fetchImpl, async (candidate) => { attempts.push(candidate.attempt); return false; });
   assert.equal(result.phase, 'complete');
   assert.deepEqual(attempts, [1]);
+  assert.equal(result.settingsReady, false);
   assert.equal(JSON.parse(read(root, 'manifest.json')).version, NEXT);
   assert.equal(read(root, 'content/new.js'), 'new content');
   assert.equal(exists(root, 'content/old.js'), false);

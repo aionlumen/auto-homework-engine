@@ -4,9 +4,10 @@
    注意：页面里的 content script 仍需刷新（F5）后生效。 */
 import fs from 'node:fs';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const root = path.resolve(process.cwd());
-const targets = ['manifest.json', 'background', 'content', 'options'];
+const root = fileURLToPath(new URL('../', import.meta.url));
+const targets = ['manifest.json', 'settings.html', 'settings.js', 'background', 'content', 'options', '_locales'];
 const stampFile = path.join(root, 'hot-reload.json');
 
 fs.writeFileSync(stampFile, JSON.stringify({ t: Date.now() }));

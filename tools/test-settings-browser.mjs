@@ -41,55 +41,69 @@ async function checks() {
   const ok = (v, msg = 'assertion failed') => { if (!v) throw new Error(msg); };
   const check = async (name, fn) => { try { await fn(); results.push({ name, ok: true }); } catch (e) { results.push({ name, ok: false, error: e.message }); } };
   const click = async id => { $(id).click(); await wait(30); };
-  const select = (id, value) => { $(id).value = value; $(id).dispatchEvent(new Event('change')); };
+  const select = (id, value) => {
+    if (id === 'engine') { document.querySelector(`.side [data-engine="${value}"]`).click(); return; }
+    $(id).value = value;
+    $(id).dispatchEvent(new Event('change'));
+  };
   await until(() => !$('appFields').disabled);
-  await check('设置下拉复用面板样式，键盘切换、单弹层与焦点可用', async () => {
-    for (const id of ['engine','subjMode','provider','watchSections','bridgeViewMode']) {
+  await check('常用选项直接点选，下拉保留标签、键盘和单弹层行为', async () => {
+    for (const id of ['provider','model','watchSections']) {
       ok($(id).hidden && $(id+'-trigger'), '原生下拉未替换：'+id);
       ok(document.querySelector('label[for="'+id+'-trigger"]'), '标签未关联：'+id);
     }
-    const trigger = $('engine-trigger');
+    for (const id of ['subjMode','bridgeProvider','bridgeViewMode']) {
+      const group = $(id).nextElementSibling;
+      ok($(id).hidden && group.getAttribute('role') === 'radiogroup', '点选组未生成：'+id);
+      ok(group.querySelectorAll('input[type="radio"]').length === $(id).options.length, '有选项遗漏：'+id);
+    }
+    select('engine', 'bridge');
+    ok(location.hash === '#web' && $('engine').value==='bridge' && !$('bridgeFields').hidden && $('apiFields').hidden);
+    select('engine','api');
+    ok(location.hash === '#api' && !$('apiFields').hidden && $('bridgeFields').hidden);
+    $('apiDetails').open = true;
+    const trigger = $('provider-trigger');
     trigger.focus();
     ok(getComputedStyle(trigger).outlineStyle === 'none', '键盘焦点仍有外圈');
-    for(const key of ['ArrowDown','ArrowDown','Enter']) trigger.dispatchEvent(new KeyboardEvent('keydown',{key,bubbles:true}));
-    ok($('engine').value==='bridge' && !$('bridgeFields').hidden && $('apiFields').hidden);
-    select('engine','api');
-    ok(trigger.textContent.includes('API'));
-    $('subjMode-trigger').click();trigger.click();
+    $('model-trigger').click();trigger.click();
     ok(document.querySelectorAll('body>.ddlist:not(.hidden)').length===1);
     trigger.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}));
     ok(!document.querySelector('body>.ddlist:not(.hidden)'));
+    $('apiDetails').open = false;
   });
-  await check('Key胶囊框聚焦时标签上浮，输入后保持浮起', async () => {
+  await check('Key 输入框聚焦时标签上浮，输入后保持浮起', async () => {
     const input=$('apiKey'),label=document.querySelector('label[for="apiKey"]');
     input.value='';input.blur();await wait(220);
-    const before=label.getBoundingClientRect().top;
+    const labelOffset=() => label.getBoundingClientRect().bottom - input.getBoundingClientRect().top;
+    const before=labelOffset();
     input.focus();await wait(220);
-    ok(label.getBoundingClientRect().top<before && label.getBoundingClientRect().bottom<=input.getBoundingClientRect().top+1);
+    ok(labelOffset() < before && labelOffset() <= 1, '聚焦后标签应移到输入框上方');
     ok(getComputedStyle(input).boxShadow === 'none' && getComputedStyle(input).outlineStyle === 'none', 'Key聚焦不能增加外框或光晕');
-    ok(parseFloat(getComputedStyle(input).borderTopLeftRadius)>=input.clientHeight/2, '两端没有形成圆弧');
     input.value='fixture';input.blur();await wait(220);
-    ok(label.getBoundingClientRect().bottom<=input.getBoundingClientRect().top+1);
+    ok(labelOffset() <= 1, '输入后移开焦点，标签应留在上方');
     input.value='';
   });
   await check('手动接口和豆包间隔输入框统一圆角标签，聚焦无外圈', async () => {
     $('apiDetails').open = true;
+    const radius = getComputedStyle($('apiKey')).borderTopLeftRadius;
     for (const id of ['apiKey', 'baseURL', 'delayMin', 'delayMax']) {
       select('engine', id.startsWith('delay') ? 'bridge' : 'api');
       const input = $(id), label = document.querySelector(`label[for="${id}"]`);
       input.focus(); await wait(220);
       const style = getComputedStyle(input);
       ok(style.outlineStyle === 'none' && style.boxShadow === 'none', id + ' 聚焦仍有外圈');
-      ok(parseFloat(style.borderTopLeftRadius) >= input.clientHeight / 2, id + ' 圆角不一致');
+      ok(style.borderTopLeftRadius === radius, id + ' 圆角不一致');
       ok(label.getBoundingClientRect().bottom <= input.getBoundingClientRect().top + 1, id + ' 标签未浮起');
     }
     const trig = $('model-trigger');
-    ok(trig && parseFloat(getComputedStyle(trig).borderTopLeftRadius) >= trig.clientHeight / 2, '模型下拉两端圆弧');
+    ok(trig && getComputedStyle(trig).borderTopLeftRadius === radius, '模型下拉圆角不一致');
     select('engine', 'api'); $('apiDetails').open = false; document.activeElement.blur();
   });
   await check('模型下拉按接口地址所属服务商给出，不串服务商', async () => {
     $('apiDetails').open = true; select('provider', 'openai');
     const labels = () => [...$('model').options].map(o => o.textContent);
+    const trigger = $('model-trigger');
+    const count = document.querySelectorAll('body > .ddlist').length;
     ok(!$('model-trigger').disabled, '模型下拉加载后应可用');
     $('baseURL').value = 'https://api.deepseek.com/v1'; $('baseURL').dispatchEvent(new Event('change'));
     ok(labels().includes('deepseek-chat') && !labels().includes('glm-4-flash'), 'DeepSeek 地址出现了别家模型');
@@ -98,6 +112,7 @@ async function checks() {
     ok(!labels().includes('deepseek-chat') && labels().includes('glm-4-flash'), '换智谱后仍列 DeepSeek 模型');
     ok($('model').value === 'glm-4-flash');
     $('baseURL').value = 'https://api.deepseek.com/v1'; $('baseURL').dispatchEvent(new Event('change'));
+    ok($('model-trigger') === trigger && document.querySelectorAll('body > .ddlist').length === count, '更新模型选项后应复用原控件和弹层');
     $('apiDetails').open = false;
   });
   await check('设置复选框使用一致的中性色，禁用下拉保持禁用外观', async () => {
@@ -108,32 +123,24 @@ async function checks() {
     select('engine', 'bridge');
     try {
       await until(() => $('provider-trigger').disabled);
-      ok(!$('engine-trigger').disabled);
+      ok(!document.querySelector('[data-sec="web"]').disabled);
     } finally { select('engine', 'api'); }
   });
-  await check('分区按常用程度排序，点问号在设置项上方展开行内说明', async () => {
-    ok([...document.querySelectorAll('.side button')].map(b => b.dataset.sec).join(',') === 'app,watch,mem,upd,diag', '侧栏分区顺序不对');
-    ok(!document.querySelector('#sec-app p.hint'), '应用设置仍平铺大段说明');
+  await check('常用分区排在前面，短说明随设置显示，反馈步骤可展开', async () => {
+    ok([...document.querySelectorAll('.side button')].map(b => b.dataset.sec).join(',') === 'api,web,course,upd,other', '侧栏分区顺序不对');
+    ok(!document.querySelector('button.help'), '说明仍藏在问号按钮里');
     select('engine', 'bridge');
-    const field = $('bridgeProvider').closest('.app-field'), help = field.querySelector('.help');
-    const at = help.getBoundingClientRect();
-    help.click();
-    const note = document.querySelector('.hw-note');
-    ok(note && note.textContent.includes('无需 API Key'), '点击问号未展开说明');
-    ok(field.contains(note) && note.previousElementSibling === field.querySelector('label'), '说明不在标签行与控件之间');
-    const now = help.getBoundingClientRect();
-    ok(now.top === at.top && now.left === at.left, '展开说明把问号挤离了原位');
-    help.dispatchEvent(new MouseEvent('mouseout', { bubbles: true, relatedTarget: document.body }));
-    ok(note.isConnected, '展开的说明被移开鼠标收起');
-    help.click(); ok(!document.querySelector('.hw-note'), '再次点击未收起说明');
-    const never = $('memNever'), before = never.checked;
-    const memHelp = document.querySelector('#sec-other .help');
-    memHelp.click(); ok(never.checked === before, '点问号误触了复选框');
-    memHelp.click(); ok(!document.querySelector('.hw-note'), '记忆分区说明未收起');
+    const note = $('bridgeProviderNote');
+    ok(note.textContent.includes('无需 API Key') && note.getBoundingClientRect().height > 0, '提供方说明没有显示');
+    document.querySelector('[data-sec="other"]').click();
+    const steps = document.querySelector('.diag-feedback .setting-details');
+    steps.querySelector('summary').click();
+    ok(steps.open && steps.textContent.includes('导出异常记录'), '反馈步骤无法展开');
+    steps.open = false;
     select('engine', 'api');
   });
   await check('默认进入应用设置，所有已保存Key仅显示尾号', () => {
-    ok(location.hash === '#app' && !$('sec-app').hidden && $('sec-other').hidden);
+    ok(location.hash === '#api' && !$('sec-app').hidden && $('sec-other').hidden);
     ok($('savedKeys').children.length === 2 && $('apiKey').value === '');
     ok($('keyStatus').textContent.includes('3eb1') && !document.body.innerText.includes('fixture-old-3eb1'));
   });
@@ -149,7 +156,26 @@ async function checks() {
     document.querySelector('[data-sec="other"]').click();await wait(30);
     const text=$('issueList').textContent;
     for(const value of ['课程甲','第一节','第二页签','跳过并继续','Error: 测试失败','测试上下文','已附 3 个','1 个无法读取','已截断']) ok(text.includes(value),value);
-    document.querySelector('[data-sec="app"]').click();await wait(30);
+    document.querySelector('[data-sec="api"]').click();await wait(30);
+  });
+  await check('晚返回的旧诊断请求不会覆盖最新结果', async () => {
+    const send = chrome.runtime.sendMessage;
+    const replies = [];
+    chrome.runtime.sendMessage = message => message.type === 'HW_ISSUE_LIST'
+      ? new Promise(resolve => replies.push(resolve)) : send(message);
+    try {
+      document.querySelector('[data-sec="other"]').click();
+      $('issueRefresh').click();
+      const result = message => ({ ok: true, total: 1, offset: 0, issues: [{ stage: '诊断', message, at: Date.now() }] });
+      replies[1](result('新结果'));
+      await until(() => $('issueList').textContent.includes('新结果'));
+      replies[0](result('旧结果'));
+      await wait(0);
+      ok($('issueList').textContent.includes('新结果'), '旧诊断结果覆盖了新结果');
+    } finally {
+      chrome.runtime.sendMessage = send;
+      document.querySelector('[data-sec="api"]').click();
+    }
   });
   await check('临时Key默认重置旧供应商并自动探测，不加入列表', async () => {
     $('apiKey').value = 'fixture-temp-5xyz'; await click('tempKey');
@@ -203,13 +229,14 @@ async function checks() {
   });
   await check('豆包配置按引擎出现，间隔范围有校验且正常保存', async () => {
     select('engine', 'bridge'); ok($('apiFields').hidden && !$('bridgeFields').hidden);
-    $('delayMin').value = '5000'; $('delayMax').value = '3000'; await click('save'); ok($('msg').classList.contains('err'));
+    $('delayMin').value = '5'; $('delayMax').value = '3'; await click('save'); ok($('msg').classList.contains('err'));
     ok(!$('newChat'), '不应再显示每题新开对话开关');
-    $('delayMax').value = '9000'; await click('save');
+    $('delayMax').value = '9'; await click('save');
     ok(testConfig.engine === 'bridge' && testConfig.bridge.delayMin === 5000 && testConfig.bridge.delayMax === 9000 && !testConfig.bridge.newChat);
     select('engine', 'api');
   });
   await check('Key操作失败后保留输入，恢复控件并显示错误', async () => {
+    select('engine', 'api');
     $('apiDetails').open = false; $('apiKey').value = 'fixture-failure'; window.testFailure = 'KEY_SAVE'; await click('saveKey');
     ok($('apiKey').value === 'fixture-failure' && !$('appFields').disabled && $('keyMsg').classList.contains('err'));
     window.testFailure = null; $('apiKey').value = '';
@@ -245,15 +272,15 @@ try {
   }
   const interactionResults = [];
   await call('Emulation.setDeviceMetricsOverride', { width: 1280, height: 900, deviceScaleFactor: 1, mobile: false });
-  await evaluate(`(()=>{const e=document.getElementById('engine');e.value='bridge';e.dispatchEvent(new Event('change'));document.getElementById('bridgeProvider').closest('.app-field').querySelector('.help').click();window.scrollTo(0,0);})()`);
+  await evaluate(`(()=>{document.querySelector('[data-sec="web"]').click();window.scrollTo(0,0);})()`);
   await pause(100);
   const noteShot = await call('Page.captureScreenshot', { format: 'png' });
   fs.writeFileSync(path.join(output, 'settings-note-open-1280.png'), Buffer.from(noteShot.data, 'base64'));
-  await evaluate(`(()=>{document.getElementById('bridgeProvider').closest('.app-field').querySelector('.help').click();document.querySelector('[data-sec="other"]').click();document.querySelector('#diagFeedbackHeading .help').click();window.scrollTo(0,0);})()`);
+  await evaluate(`(()=>{document.querySelector('[data-sec="other"]').click();document.querySelector('.diag-feedback .setting-details').open=true;window.scrollTo(0,0);})()`);
   await pause(100);
   const diagNoteShot = await call('Page.captureScreenshot', { format: 'png', captureBeyondViewport: true });
   fs.writeFileSync(path.join(output, 'settings-note-diag-1280.png'), Buffer.from(diagNoteShot.data, 'base64'));
-  await evaluate(`(()=>{document.querySelector('#diagFeedbackHeading .help').click();document.querySelector('[data-sec="app"]').click();})()`);
+  await evaluate(`(()=>{document.querySelector('.diag-feedback .setting-details').open=false;document.querySelector('[data-sec="api"]').click();})()`);
   for (const width of [1280, 420]) {
     await call('Emulation.setDeviceMetricsOverride', { width, height:900, deviceScaleFactor:1, mobile:false });
     await evaluate(`testConfig.watchSections=0;document.querySelector('[data-sec="course"]').click();document.getElementById('watchSections').value='0';document.getElementById('watchSections-trigger').scrollIntoView({block:'center'})`);
@@ -299,7 +326,7 @@ try {
   await call('Emulation.setDeviceMetricsOverride', { width:420, height:900, deviceScaleFactor:1, mobile:false });
   for (const id of ['engine', 'subjMode', 'provider', 'watchSections', 'bridgeViewMode']) {
     await evaluate(`(()=>{const e=document.getElementById('engine');e.value=${JSON.stringify(id === 'bridgeViewMode' ? 'bridge' : 'api')};e.dispatchEvent(new Event('change'));})()`);
-    await evaluate(`(()=>{document.querySelector('[data-sec="${id === 'watchSections' ? 'course' : 'app'}"]').click();document.getElementById('apiDetails').open=${id === 'provider'};document.getElementById('${id}-trigger').scrollIntoView({block:'center'});})()`);
+    await evaluate(`(()=>{document.querySelector('[data-sec="${id === 'watchSections' ? 'course' : 'api'}"]').click();document.getElementById('apiDetails').open=${id === 'provider'};document.getElementById('${id}-trigger').scrollIntoView({block:'center'});})()`);
     const point = await evaluate(`(()=>{const r=document.getElementById('${id}-trigger').getBoundingClientRect();return{x:r.x+r.width/2,y:r.y+r.height/2};})()`);
     await call('Input.dispatchMouseEvent', { type:'mouseMoved', ...point }); await pause(180);
     const hover = await evaluate(`(()=>{const s=getComputedStyle(document.getElementById('${id}-trigger'));return{background:s.backgroundColor,color:s.color};})()`);
@@ -317,7 +344,7 @@ try {
     await evaluate(`document.getElementById('${id}-trigger').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true}))`);
     interactionResults.push({ name:id + ' 实际鼠标悬停、展开、选中态一致且无外圈', ok:true });
   }
-  await evaluate(`document.querySelector('[data-sec="app"]').click();document.getElementById('apiDetails').open=false;const e=document.getElementById('engine');e.value='api';e.dispatchEvent(new Event('change'));window.scrollTo(0,0)`);
+  await evaluate(`document.querySelector('[data-sec="api"]').click();document.getElementById('apiDetails').open=false;window.scrollTo(0,0)`);
   const results=await evaluate('runSettingsChecks()');
   results.push(...interactionResults);
   for(const r of results)console.log(r.ok?'PASS':'FAIL',r.name,r.error||'');
@@ -328,7 +355,7 @@ try {
     assert.ok(await evaluate('document.querySelector("#issueList details").open'),'诊断详情未展开');
     const diag = await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:true});fs.writeFileSync(path.join(output,`settings-diag-${width}.png`),Buffer.from(diag.data,'base64'));
     assert.ok(await evaluate('document.documentElement.scrollWidth<=innerWidth'),'诊断内容溢出');
-    await evaluate(`document.querySelector('[data-sec="app"]').click()`);
+    await evaluate(`document.querySelector('[data-sec="api"]').click()`);
     for(const mode of ['api','advanced','bridge']) {
       await evaluate(`(()=>{const e=document.getElementById('engine');e.value=${JSON.stringify(mode==='bridge'?'bridge':'api')};e.dispatchEvent(new Event('change'));document.getElementById('apiDetails').open=${mode==='advanced'};window.scrollTo(0,0);})()`);await pause(100);
       const geometry=await evaluate(`(()=>{const s=document.getElementById('sec-app'),r=s.getBoundingClientRect();return {width:innerWidth,scroll:document.documentElement.scrollWidth,left:r.left,right:r.right,cardScroll:s.scrollWidth,cardWidth:s.clientWidth};})()`);
@@ -344,8 +371,8 @@ try {
   }
   assert.deepEqual(await evaluate('uiErrors'),[],'运行时出现页面错误');
   await call('Page.navigate',{url:`http://127.0.0.1:${server.address().port}/options/options.html`});
-  for(let i=0;i<100&&!(await evaluate('location.pathname==="/settings.html"&&location.hash==="#app"'));i++)await pause(50);
-  assert.ok(await evaluate('location.pathname==="/settings.html"&&location.hash==="#app"'),'旧options入口未统一跳转');
+  for(let i=0;i<100&&!(await evaluate('location.pathname==="/settings.html"&&location.hash==="#api"'));i++)await pause(50);
+  assert.ok(await evaluate('location.pathname==="/settings.html"&&location.hash==="#api"'),'旧options入口未定位到当前答题模式');
   results.push({name:'旧options入口跳转同一应用设置页',ok:true});
   await call('Page.navigate',{url:`http://127.0.0.1:${server.address().port}/settings.html?empty=1`});
   for(let i=0;i<100&&!(await evaluate('document.readyState==="complete"&&document.getElementById("appFields")&&!document.getElementById("appFields").disabled'));i++)await pause(50);
@@ -354,7 +381,7 @@ try {
   const empty=await call('Page.captureScreenshot',{format:'png',captureBeyondViewport:true});fs.writeFileSync(path.join(output,'settings-empty-420.png'),Buffer.from(empty.data,'base64'));
   await evaluate(`(()=>{document.getElementById('apiKey').focus();})()`);await pause(250);
   let detail=await call('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(output,'settings-key-focus.png'),Buffer.from(detail.data,'base64'));
-  await evaluate(`(()=>{const t=document.getElementById('engine-trigger');t.focus();t.click();})()`);await pause(100);
+  await evaluate(`(()=>{document.getElementById('apiDetails').open=true;const t=document.getElementById('provider-trigger');t.focus();t.click();})()`);await pause(100);
   detail=await call('Page.captureScreenshot',{format:'png'});fs.writeFileSync(path.join(output,'settings-dropdown-open.png'),Buffer.from(detail.data,'base64'));
   results.push({name:'首次使用无Key空状态正确，停用按钮禁用',ok:true});
   fs.writeFileSync(path.join(output,'results.json'),JSON.stringify(results,null,2));assert.ok(results.every(r=>r.ok),'设置验证失败');

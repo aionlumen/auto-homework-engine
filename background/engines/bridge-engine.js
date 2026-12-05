@@ -240,7 +240,7 @@ export async function answerWithBridge(q, cfg) {
     if (!answer && q.type !== 'subjective') throw new Error('AI 未返回可用答案');
     return { answer };
   } catch (error) {
-    if (!['choice', 'multi', 'judge', 'blank'].includes(q.type)) throw error;
+    if (q.strictTaskChoices || !['choice', 'multi', 'judge', 'blank'].includes(q.type)) throw error;
     // 仅在已收到但无法采用的答案后复核一次；登录、验证和会话切换错误不走这里。
     const review = await requestWithBridge(attachImages([...buildMessages(q, { bestEffort: true }), { role: 'user', content:
       '这是同一道题的唯一一次复核，上次的空答案不能照抄。请重新列式计算，把候选选项逐项代入验证；检查单位、题目精度、选项有效数字和合理近似。对于选择、判断题，必须从题面现有选项中给出最可能的有效答案，不要再次输出空数组。即使没有精确匹配，也选择最接近且有题意依据的一项；不要编造选项。只输出原要求的 JSON 和选项完整文字。' }], q._images), cfg);

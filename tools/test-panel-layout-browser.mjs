@@ -108,6 +108,36 @@ try {
   await pause(150);
   const expanded = await measure();
   assert.ok(expanded.panel.width >= 600 && !expanded.overflowX && !expanded.overflowY, '展开模式异常');
+  /* 展开态拖动后不能消失：拖动应写出行内 left/top（panelmoved 生效），面板仍在视口内；
+     悬浮球重新打开时也要夹回可视区（2026-12-05「拖一下就不见了、悬浮球打不开」）。 */
+  await evaluate(`(() => {
+    const p = ui.querySelector('.panel'), h = p.querySelector('header');
+    const r = p.getBoundingClientRect();
+    const ev = (type, x, y) => new PointerEvent(type, { bubbles: true, button: 0, buttons: type === 'pointerup' ? 0 : 1, isPrimary: true, pointerId: 1, clientX: x, clientY: y });
+    h.setPointerCapture = () => {}; h.releasePointerCapture = () => {}; h.hasPointerCapture = () => false;
+    h.dispatchEvent(ev('pointerdown', r.left + 40, r.top + 12));
+    h.dispatchEvent(ev('pointermove', r.left + 200, r.top + 300));
+    h.dispatchEvent(ev('pointerup', r.left + 200, r.top + 300));
+  })()`);
+  await pause(120);
+  const dragged = await evaluate(`(() => { const p = ui.querySelector('.panel'), r = p.getBoundingClientRect();
+    return { inView: r.left >= 0 && r.top >= 0 && r.right <= innerWidth && r.bottom <= innerHeight, moved: p.classList.contains('panelmoved') }; })()`);
+  assert.ok(dragged.moved, '展开态拖动未生效');
+  assert.ok(dragged.inView, '展开态拖动后面板跑出视口');
+  /* 模拟「拖到屏幕外再点悬浮球」：强制越界坐标，点悬浮球应夹回可视区。 */
+  await evaluate(`(() => {
+    const p = ui.querySelector('.panel'); p.classList.add('hidden');
+    p.style.left = '99999px'; p.style.top = '99999px'; p.style.right = 'auto'; p.style.bottom = 'auto';
+    ui.querySelector('.fab').click();
+  })()`);
+  await pause(120);
+  const reopened = await evaluate(`(() => { const r = ui.querySelector('.panel').getBoundingClientRect();
+    return { visible: !ui.querySelector('.panel').classList.contains('hidden'), inView: r.left >= 0 && r.top >= 0 && r.right <= innerWidth + 1 && r.bottom <= innerHeight + 1 }; })()`);
+  assert.ok(reopened.visible && reopened.inView, '悬浮球打开后面板仍在屏幕外');
+  console.log('PASS 展开面板可拖动且不会拖丢，悬浮球重开时夹回可视区');
+  /* 保持展开态，后面免费模式断言依赖它（不要在这里再点一次收起）。 */
+  await evaluate(`(() => { const p = ui.querySelector('.panel'); p.classList.remove('panelmoved'); p.style.left = ''; p.style.top = ''; p.style.right = ''; p.style.bottom = ''; })()`);
+  await pause(120);
   await evaluate(`configure({engine:'bridge',panelMode:'homework'})`);
   await pause(150);
   const bridgeQ = await evaluate(`(()=>{const t=ui.querySelector('.qslot .ddtrig'),r=t.getBoundingClientRect();return{visible:r.width>0,text:t.textContent};})()`);

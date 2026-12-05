@@ -11,6 +11,7 @@
   const TYPE_MAP = { '单选题': 'choice', '多选题': 'multi', '判断题': 'judge', '填空题': 'blank', '简答题': 'subjective', '写作题': 'subjective' };
   const norm = (s) => (s || '').replace(/\s+/g, ' ').trim();
   const textOf = el => window.HW.AIDetection?.textOf?.(el) || norm(el?.textContent);
+  const TOPIC_LABEL = /^(?:主题讨论|课堂讨论|课程讨论|讨论题|讨论)[\s:：。.!！?？]*$/;
 
   const CX = {
     discussion(doc = document) {
@@ -22,7 +23,9 @@
          不能把"页面上有任何一个同学的回复"当成自己已完成——那会让班级讨论永远识别成 0 题。 */
       const completed = [...doc.querySelectorAll('.topicDetail_replyList .topicDetail_replyItem')]
         .some((item) => /编辑|删除/.test(item.querySelector('.operate_con')?.textContent || ''));
-      return { title, box, completed, body: title.closest('.topicDetail_detail')?.querySelector('.richText') };
+      const body = title.closest('.topicDetail_detail')?.querySelector('.richText');
+      const stem = [textOf(title), textOf(body)].filter((text) => text && !TOPIC_LABEL.test(text)).join('\n');
+      return { title, box, completed, body, stem };
     },
     match(doc = document) {
       return !!doc.querySelector('.questionLi[typename],#answer_form .question-item') || !!CX.discussion(doc);
@@ -47,9 +50,8 @@
       if (topic) {
         /* 自绘输入框的 textarea 常被判无 rects，外层 .textareawrap 可见即算展开 */
         const shown = topic.box.getClientRects().length || topic.box.closest('.textareawrap')?.getClientRects().length;
-        if (topic.completed || !shown || topic.box.disabled || topic.box.readOnly) return [];
-        const stem = [textOf(topic.title), topic.body && textOf(topic.body)].filter(Boolean).join('\n');
-        return [{ meta: { index: 0, type: 'discuss', stem, options: [], blanks: 0 },
+        if (topic.completed || !topic.stem || !shown || topic.box.disabled || topic.box.readOnly) return [];
+        return [{ meta: { index: 0, type: 'discuss', stem: topic.stem, options: [], blanks: 0 },
           el: { inputs: [topic.box], labels: [], contexts: [topic.title, topic.body].filter(Boolean) } }];
       }
       return [...doc.querySelectorAll('.questionLi')].map((q, i) => {

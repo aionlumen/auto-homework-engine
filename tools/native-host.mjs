@@ -97,30 +97,27 @@ if (!fs.existsSync(path.join(ROOT, 'manifest.json'))) {
   process.exit(1);
 }
 
+let runnerDir;
 try {
-  const runnerDir = path.join(ROOT, `.update-runner-${msg.transactionId}`);
-  /* 每点一次更新就复制一份更新脚本，旧的从不清理；开新一轮前先把历史遗留删掉。 */
-  try {
-    for (const name of fs.readdirSync(ROOT)) {
-      if (!name.startsWith('.update-runner-')) continue;
-      const full = path.join(ROOT, name);
-      if (full === runnerDir) continue;
-      fs.rmSync(full, { recursive: true, force: true });
-    }
-  } catch { /* 清理失败不影响本次更新 */ }
-  fs.mkdirSync(runnerDir, { recursive: true });
+  runnerDir = fs.mkdtempSync(path.join(ROOT, '.update-runner-'));
   fs.copyFileSync(path.join(HERE, 'autoupdate.mjs'), path.join(runnerDir, 'autoupdate.mjs'));
   fs.copyFileSync(path.join(HERE, 'transaction-runner.mjs'), path.join(runnerDir, 'transaction-runner.mjs'));
   const child = spawn(process.execPath, [path.join(runnerDir, 'transaction-runner.mjs'), ROOT, msg.transactionId, EXTENSION_ID], {
-    detached: true, stdio: 'ignore', windowsHide: true,
+    detached: true, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], windowsHide: true,
     env: updaterEnvironment(process.env, { platform: process.platform, lookupSystemProxy: windowsSystemProxy }),
   });
-  await new Promise((resolve, reject) => {
-    child.once('spawn', resolve);
-    child.once('error', reject);
+  const result = await new Promise((resolve, reject) => {
+    const finish = (callback, value) => { clearTimeout(timer); callback(value); };
+    const timer = setTimeout(() => finish(reject, new Error('更新进程未及时确认事务')), 10000);
+    child.once('message', value => finish(resolve, value));
+    child.once('error', error => finish(reject, error));
+    child.once('exit', () => finish(reject, new Error('更新进程提前退出')));
+  }).finally(() => {
+    if (child.connected) child.disconnect();
+    child.unref();
   });
-  child.unref();
-  send({ ok: true, started: true, transactionId: msg.transactionId, phase: 'checking' });
+  send(result);
 } catch (error) {
+  if (runnerDir) fs.rmSync(runnerDir, { recursive: true, force: true });
   send({ ok: false, error: '无法启动独立更新进程：' + String(error.message || error) });
 }

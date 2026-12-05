@@ -1,38 +1,31 @@
-import os, json, zipfile, fnmatch
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import zipfile
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-VERSION = json.load(open(os.path.join(ROOT, "manifest.json"), encoding="utf-8"))["version"]
-OUT = os.path.join(ROOT, "dist", "homework-helper-" + VERSION + ".zip")
-SKIP_DIRS = {".git", "node_modules", "dist", "design-preview", ".native-runtime", "archive-handoff", ".codex", ".agents", ".workbuddy"}
-SKIP_FILES = {"hot-reload.json", ".crinfo", ".update-state.json", ".update-files.json", "native-host.exe"}
-SKIP_GLOBS = ["HANDOFF*", "TASK-*.md", "REPORT-*.md", "*.log", ".native-host*.json", ".env", ".env.*", ".tmp*", ".update-*"]
+with open(os.path.join(ROOT, "manifest.json"), encoding="utf-8") as manifest:
+    VERSION = json.load(manifest)["version"]
+OUT = os.path.abspath(sys.argv[1]) if len(sys.argv) > 1 else os.path.join(ROOT, "dist", "homework-helper-" + VERSION + ".zip")
 
-
-def skip_dir(name):
-    return name in SKIP_DIRS or name.startswith(".tmp") or name.startswith(".update-")
-
-
-def skip_file(name):
-    return name in SKIP_FILES or any(fnmatch.fnmatch(name, g) for g in SKIP_GLOBS)
-
-
-files = []
-for dp, dirs, names in os.walk(ROOT):
-    dirs[:] = [d for d in dirs if not skip_dir(d)]
-    for n in names:
-        if skip_file(n):
-            continue
-        p = os.path.join(dp, n)
-        rel = os.path.relpath(p, ROOT).replace(os.sep, "/")
-        if rel.startswith("_locales/_locales/"):
-            continue
-        files.append((p, rel))
-files.sort(key=lambda x: x[1])
+subprocess.run(["node", os.path.join(ROOT, "tools", "release", "browser-regression.mjs")], check=True)
+release = json.loads(subprocess.check_output(
+    ["node", os.path.join(ROOT, "tools", "release", "formal-sources.mjs")], encoding="utf-8"
+))
+files, formal = release["files"], release["formal"]
 
 os.makedirs(os.path.dirname(OUT), exist_ok=True)
-with zipfile.ZipFile(OUT, "w", zipfile.ZIP_DEFLATED, 9) as z:
-    for p, rel in files:
-        z.write(p, "auto-homework-engine/" + rel)
+with tempfile.TemporaryDirectory(dir=os.path.dirname(OUT)) as stage:
+    candidate = os.path.join(stage, "bundle.zip")
+    with zipfile.ZipFile(candidate, "w", zipfile.ZIP_DEFLATED, 9) as z:
+        for rel in files:
+            if rel in formal:
+                z.writestr("auto-homework-engine/" + rel, formal[rel])
+            else:
+                z.write(os.path.join(ROOT, rel), "auto-homework-engine/" + rel)
+    os.replace(candidate, OUT)
 
 print("version", VERSION)
 print("entries", len(files))
