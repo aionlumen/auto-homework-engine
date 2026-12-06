@@ -30,6 +30,29 @@
     match(doc = document) {
       return !!doc.querySelector('.questionLi[typename],#answer_form .question-item') || !!CX.discussion(doc);
     },
+    /* 已提交查看页：题块可读但没有任何答题控件，只供「解析本题」只读使用。
+       通用提取器要求题块含 input/textarea/li，填空题（dl.mark_fill）会整块被丢，
+       所以这里按 .questionLi 直接取题干/题型/选项，不做可填性校验。 */
+    review(doc = document) {
+      const CODE = { 0: 'choice', 1: 'multi', 2: 'blank', 3: 'judge', 4: 'subjective' };
+      return [...doc.querySelectorAll('.questionLi')].map((q, i) => {
+        const id = (q.id || '').replace(/^question/, '');
+        const label = norm(q.querySelector('.mark_name .colorShallow')?.textContent).replace(/[（）()\s]/g, '');
+        const code = q.querySelector('input[name="answertype' + id + '"]')?.value;
+        const type = TYPE_MAP[label] || CODE[code];
+        const stem = textOf(q.querySelector('.mark_name, .Zy_TItle') || q).slice(0, 2000);
+        if (!type || !stem) return null;
+        const options = [...q.querySelectorAll('.mark_letter > li')].map((li, idx) => {
+          const text = textOf(li).replace(/^[A-H][.、．:：)）\s]*/, '').trim();
+          const key = type === 'judge' ? (/^(对|正确|是|真)/.test(text) ? 'T' : 'F') : 'ABCDEFGHIJ'[idx];
+          return { key, text, li };
+        });
+        const blanks = type === 'blank' ? Math.max(1, q.querySelectorAll('.mark_fill dd').length) : 0;
+        /* labels 带 clickEl 是为了题图分组（选项 A/B 的图要分别打标签）；查看页只读，不会被点。 */
+        return { meta: { index: i, type, stem, options: options.map(({ key, text }) => ({ key, text })), blanks },
+          el: { root: q, labels: options.map(({ key, text, li }) => ({ key, text, input: null, clickEl: li })), inputs: [] } };
+      }).filter(Boolean);
+    },
     extract(doc = document) {
       if (doc.querySelector('#answer_form .question-item')) {
         if (/手动结束|已结束/.test(doc.querySelector('.tip')?.textContent || '')) return [];

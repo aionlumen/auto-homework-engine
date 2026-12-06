@@ -902,6 +902,8 @@
     };
     const requireCurrentPage = () => {
       if (autoRun) return true; // 无人值守填写中，签名变化是自己点出来的，不算页面被换
+      /* 查看页只读：题目已提交固定，没有「答案接错题」的风险，解析也常驻可用。 */
+      if (HW.isReviewPage?.() && nativeDetection) return true;
       if (HW.AIDetection.isCurrent(detectionSnapshot)) return true;
       // 控件身份已失效，旧答案不能按题号接到重新读取的题目上。
       invalidateDetection('页面已变化，已停止答题，请重新检测题目');
@@ -1539,7 +1541,7 @@
     };
     const syncAnalyzeRows = () => {
       const qs = HW.questions || [];
-      els.qd.setItems(qs.map((q, i) => ({ id: String(i), label: `${i + 1}. ${q.meta.stem.replace(/_{2,}/g, '＿＿').slice(0, 28)}` })));
+      els.qd.setItems(qs.map((q, i) => ({ id: String(i), label: (q.meta.stem || '').replace(/_{2,}/g, '＿＿').slice(0, 28) })));
       if (qs.length) { analyzeIndex = Math.min(analyzeIndex, qs.length - 1); els.qd.value = String(analyzeIndex); }
       els.abtn.disabled = !qs.length || analyzing;
       els.qnum.disabled = !qs.length;
@@ -1632,7 +1634,8 @@
       });
     }
 
-    const apiSecOpen = () => { try { return localStorage.getItem('hwApiOpen') !== '0'; } catch { return true; } };
+    /* 接口与 Key 区默认折叠（用户 2026-12-06 要求）；只有用户手动展开过才记住展开。 */
+    const apiSecOpen = () => { try { return localStorage.getItem('hwApiOpen') === '1'; } catch { return false; } };
     let hasSavedApiKey = false;
     const updateKeyWarning = () => {
       els.keywarn.classList.toggle('hidden', engine !== 'api' || hasSavedApiKey || !!els.keyinput.value.trim());
@@ -1726,6 +1729,17 @@
       const sourceDocument = autoDocument || document;
       nativeDetection = true;
       stopWatching();
+      /* 已提交查看页：题块没有任何答题控件，通用提取/绑定会把无控件的填空题整块丢掉，
+         只列出单选判断。这里按题块直接取题，只供「解析本题」只读使用。 */
+      if (HW.isReviewPage?.() && HW.CXAdapter?.review) {
+        const qs = HW.CXAdapter.review(sourceDocument);
+        detectionSnapshot = null;
+        renderDetected(qs, [], '页面读取');
+        els.start.disabled = true;
+        setSummary(qs.length ? '当前是作业查看页（已提交），题目只读，可展开面板解析本题' : '当前是作业查看页，未读出题目', !qs.length);
+        setBusy(false);
+        return qs.length > 0;
+      }
       if (HW.FontDecoder && !HW.FontDecoder.ready(sourceDocument)) {
         detectionSnapshot = null;
         HW.questions = []; rows = []; els.list.replaceChildren(); els.start.disabled = true;
@@ -1953,11 +1967,11 @@
         const type = r.querySelector('.type');
         if (Object.hasOwn(TYPE_NAME, q.meta.type)) type.classList.add('t-' + q.meta.type);
         type.textContent = TYPE_NAME[q.meta.type] || q.meta.type;
-        r.querySelector('.stem').textContent = q.meta.stem.replace(/_{2,}/g, '＿＿').slice(0, 60);
+        r.querySelector('.stem').textContent = (q.meta.stem || '').replace(/_{2,}/g, '＿＿').slice(0, 60);
         r.dataset.tip = '单击选中本题（展开面板可解析）；右键从本题开始答题';
         r.tabIndex = 0;
         r.setAttribute('role', 'button');
-        r.setAttribute('aria-label', `第 ${i + 1} 题：${q.meta.stem}。单击选中，右键从本题开始`);
+        r.setAttribute('aria-label', `第 ${i + 1} 题：${q.meta.stem || ''}。单击选中，右键从本题开始`);
         r.addEventListener('click', () => {
           /* 展开态＝单题解析：点列表只选中该题并加深背景，不答题、不填页。 */
           if (isExpanded()) { selectAnalyzeRow(i); return; }

@@ -8,6 +8,16 @@ export const PENDING_RELEASES = [];
 
 export const EDGE_RELEASES = [
   {
+    version: '1.1.6.1',
+    features: [],
+    fixes: [
+      '已提交的作业查看页能列出全部题目（填空题不再被漏掉），可逐题解析',
+      '解析面板的题目下拉不再重复显示列表序号，只保留题干自带的题号',
+      '修复个别题目资料缺失时整个题目列表显示空白的问题',
+      '解题模式的「接口与 API Key」默认折叠，界面更清爽',
+    ],
+  },
+  {
     version: '1.1.6.0',
     features: [],
     fixes: [
