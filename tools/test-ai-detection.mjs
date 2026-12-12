@@ -27,6 +27,10 @@ try {
     assert.equal(incomplete(citation + '材料2 给出了对比数据。请结合材料回答问题。'), '');
     assert.match(incomplete(citation + '请阅读教材第 80 页后解释原因。'), /课本页码/);
     assert.match(incomplete('请阅读第 651 页后作答。'), /课本页码/);
+    assert.equal(incomplete('请填出对应的作品：“示例称号” 《示例读本》p133'), '');
+    assert.equal(incomplete('请填写 TCP123 对应的值。'), '');
+    assert.match(incomplete('请阅读《示例读本》p133'), /课本页码/);
+    assert.match(incomplete('请阅读第 80 页后作答。 《示例读本》p133'), /课本页码/);
   });
 
   await test('识题提示将网页内容当资料，禁止作答、脚本和虚构编号', () => {
@@ -61,6 +65,18 @@ try {
     await assert.rejects(() => detectQuestions(['一', '二', '三'], async () => { calls++; return { raw: calls === 2 ? '错误' : raw }; }), /JSON/);
     assert.equal(calls, 2);
     await assert.rejects(() => detectQuestions(['x'.repeat(20001)], async () => ({ raw })), /过大/);
+  });
+  await test('并行批次允许后发先回，交付时仍按页面顺序排列', async () => {
+    const requests = [];
+    const detection = detectQuestions(['一', '二', '三'], () => new Promise(resolve => requests.push(resolve)), undefined, 2);
+    const respond = (index) => requests[index]({ raw: JSON.stringify({ questions: [{ ...item, stem: String(index) }] }) });
+    assert.equal(requests.length, 2);
+    respond(1);
+    await Promise.resolve();
+    assert.equal(requests.length, 3);
+    respond(2);
+    respond(0);
+    assert.deepEqual((await detection).map(q => q.stem), ['0', '1', '2']);
   });
   await test('OpenAI 通道保留原始识题 JSON 和鉴权，答案流程仍解析答案', async () => {
     let sent;
@@ -173,6 +189,23 @@ try {
   const call = (type, payload = {}, url = 'https://mooc1.chaoxing.com/work') => new Promise((resolve) =>
     handler({ type, payload }, { url, tab: { id: 31, url } }, resolve));
   const success = (content) => ({ ok: true, json: async () => ({ choices: [{ message: { content } }] }) });
+  await test('API 单题解析保留题图和选项分组，不向页面发送填写指令', async () => {
+    const previous = globalThis.fetch;
+    const image = { label: '选项 B', data: 'data:image/png;base64,AA==' };
+    const before = sentMessages.length;
+    let content;
+    globalThis.fetch = async (_url, options) => {
+      content = JSON.parse(options.body).messages.at(-1).content;
+      return success('模拟解析');
+    };
+    try {
+      const result = await call('HW_ANALYZE', { question: { type: 'choice', stem: '看图', _images: [image] } });
+      assert.equal(result.text, '模拟解析');
+      assert.equal(content.at(-1).image_url?.url, image.data);
+      assert.ok(content.some(part => part.text?.includes(image.label)));
+      assert.equal(sentMessages.length, before);
+    } finally { globalThis.fetch = previous; }
+  });
   await test('安装与浏览器启动补加载已有超星页面，只解除本扩展留下的静音', async () => {
     const originalManifest=chrome.runtime.getManifest, originalQuery=chrome.tabs.query, originalScripting=chrome.scripting;
     const script={matches:['*://*.chaoxing.com/*'],js:['content/homework/panel.js','content/homework/content.js']};
@@ -603,16 +636,16 @@ try {
     } finally { chrome.tabs.sendMessage = originalSend; chrome.notifications.create = originalNotify; store.config = { engine: 'api', api: cfg }; }
   });
   await test('后台重复检测被拒绝，取消后不继续下一批且释放检测状态', async () => {
-    let release;
-    let calls = 0;
-    globalThis.fetch = async () => { calls++; return new Promise((resolve) => { release = resolve; }); };
-    const first = call('HW_DETECT_QUESTIONS', { batches: ['一', '二'] });
+    const requests = [];
+    globalThis.fetch = async () => new Promise(resolve => requests.push(resolve));
+    const first = call('HW_DETECT_QUESTIONS', { batches: ['一', '二', '三'] });
     await new Promise((r) => originalTimeout(r, 0));
+    assert.equal(requests.length, 2);
     assert.equal((await call('HW_DETECT_QUESTIONS', { batches: ['重复'] })).ok, false);
     await call('HW_STOP');
-    release(success(raw));
+    requests.forEach(resolve => resolve(success(raw)));
     assert.match((await first).error, /取消/);
-    assert.equal(calls, 1);
+    assert.equal(requests.length, 2);
     globalThis.fetch = async () => success(raw);
     assert.equal((await call('HW_DETECT_QUESTIONS', { batches: ['重新检测'] })).ok, true);
   });

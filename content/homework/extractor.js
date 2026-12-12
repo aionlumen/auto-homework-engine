@@ -325,9 +325,15 @@
     return !!(l.input && l.input.checked) || learnedHit(l.clickEl) || learnedHit(l.input && l.input.closest('label'));
   }
 
+  const isExamChoice = q => q.meta.type === 'choice' &&
+    (q.el.root?.matches?.('.questionLi.singleQuesId') || q.el.labels?.[0]?.clickEl?.closest?.('.questionLi.singleQuesId'));
+
   /* 超星：读取可见选中标记（字母圈上的 check_answer 类）——比隐藏 input 可靠（后者可能异步/陈旧） */
   function markerKeys(q) {
     const keys = [];
+    if (isExamChoice(q)) {
+      return q.el.labels.filter(l => l.clickEl?.querySelector('[class*="num_option"].check_answer')).map(l => l.key).join('');
+    }
     const spans = (q.el.labels || []).map((l) => (l.clickEl && l.clickEl.querySelector('[class*="num_option"]')) || null).filter(Boolean);
     const selClass = spans.some((sp) => sp.classList.contains('check_answer_dx')) ? 'check_answer_dx' : 'check_answer';
     for (const l of q.el.labels || []) {
@@ -339,6 +345,13 @@
       if (span && span.classList.contains(selClass)) keys.push(l.key);
     }
     return keys.sort().join('');
+  }
+
+  function blankValues(q) {
+    const fields = q.el.fields?.length ? q.el.fields : q.el.iframes?.length ? q.el.iframes : q.el.inputs;
+    return fields.map((el) => el.tagName === 'IFRAME' ? editorText(el) :
+      el.tagName === 'SELECT' ? (el.value ? norm(el.selectedOptions[0]?.textContent) : '') :
+      HW.AIDetection?.sharedOptions(el)?.find((o) => o.clickEl.classList.contains('check_answer'))?.text || norm(el.isContentEditable ? el.textContent : el.value));
   }
 
   /* 读取页面上已填的答案（用于与缓存答案比对） */
@@ -363,10 +376,7 @@
       }
       if (t === 'blank') {
         // 超星填空题的正文在 UEditor iframe 里（隐藏 textarea 只是源码容器，交卷不读它）
-        const fields = q.el.fields?.length ? q.el.fields : q.el.iframes?.length ? q.el.iframes : q.el.inputs;
-        const values = fields.map((el) => el.tagName === 'IFRAME' ? editorText(el) :
-          el.tagName === 'SELECT' ? (el.value ? norm(el.selectedOptions[0]?.textContent) : '') :
-          HW.AIDetection?.sharedOptions(el)?.find((o) => o.clickEl.classList.contains('check_answer'))?.text || norm(el.isContentEditable ? el.textContent : el.value));
+        const values = blankValues(q);
         return values.some(Boolean) ? values.some((value) => /[;；\n]/.test(value)) ? JSON.stringify(values) : values.join(';') : '';
       }
       if (t === 'subjective' || t === 'discuss') {
@@ -383,5 +393,11 @@
     return '';
   }
 
-  HW.Extractor = { extract, currentAnswer };
+  function isAnswered(q) {
+    if (q.meta.type !== 'blank') return !!currentAnswer(q);
+    const values = blankValues(q);
+    return values.length > 0 && values.length === (q.meta.blanks || values.length) && values.every(Boolean);
+  }
+
+  HW.Extractor = { extract, currentAnswer, blankValues, isAnswered, isExamChoice };
 })();

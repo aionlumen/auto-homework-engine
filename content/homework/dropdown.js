@@ -23,7 +23,7 @@
     /* 箭头用边框画三角：Unicode 字形（▾）在不同字体下大小和基线都不受控 */
     .ddcaret{flex:none;width:0;height:0;border:4px solid transparent;border-top-color:#6B7280;transition:transform .15s ease}
     .ddtrig[aria-expanded="true"] .ddcaret{border-top-color:#4B5563;transform:rotate(180deg)}
-    .ddlist{position:fixed;z-index:2147483647;box-sizing:border-box;max-width:min(320px,calc(100vw - 16px));max-height:264px;overflow-y:auto;overscroll-behavior:contain;padding:4px;background:#fff;
+    .ddlist{position:fixed;z-index:2147483647;box-sizing:border-box;max-width:min(320px,calc(100vw - 16px));max-height:min(var(--dd-menu-max-height,264px),var(--dd-menu-available-height,100vh));overflow-y:auto;overscroll-behavior:contain;padding:4px;background:#fff;
       border:1px solid #E3E8EF;border-radius:calc(var(--dd-radius,6px) + 4px);
       box-shadow:0 6px 16px -8px rgba(15,23,42,.20),0 1px 3px -1px rgba(15,23,42,.08)}
     .ddlist.hidden{display:none}
@@ -74,7 +74,8 @@
     let opts = [];
     const buildOpts = () => {
       list.replaceChildren();
-      opts = items.map((it) => {
+      /* hidden 项只用于让 value 能被设置（如收件箱模式只能靠标题徽章进入），不出现在列表里 */
+      opts = items.filter((it) => !it.hidden).map((it) => {
         const o = document.createElement('div');
         o.className = 'ddopt';
         o.id = 'ddopt-' + ++seq;
@@ -113,11 +114,11 @@
     function place() {
       const r = trig.getBoundingClientRect();
       list.style.minWidth = Math.min(Math.round(r.width), 320, window.innerWidth - 16) + 'px';
-      list.style.maxHeight = '';
+      list.style.removeProperty('--dd-menu-available-height');
       const below = window.innerHeight - r.bottom - 14;
       const above = r.top - 14;
       const flip = list.offsetHeight > below && above > below;
-      list.style.maxHeight = Math.min(264, Math.max(0, flip ? above : below)) + 'px';
+      list.style.setProperty('--dd-menu-available-height', Math.max(0, flip ? above : below) + 'px');
       list.style.left = Math.max(8, Math.min(r.left, window.innerWidth - list.offsetWidth - 8)) + 'px';
       list.style.top = (flip ? r.top - list.offsetHeight - 6 : r.bottom + 6) + 'px';
     }
@@ -142,7 +143,7 @@
 
     function open() {
       if (!list.classList.contains('hidden')) return;
-      if (!items.length) return; // 空列表（未检测到题目）不开空弹层
+      if (!opts.length) return; // 空列表（未检测到题目）不开空弹层
       const prev = byRoot.get(root);
       if (prev && prev !== close) prev();
       list.classList.remove('hidden');

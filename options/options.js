@@ -1,8 +1,8 @@
 /* 应用设置与工具设置同页；配置仍由后台合并，Key 列表沿用面板的 KEY_* 协议。 */
 const IFACES = {
-  auto: { baseURL: '', model: '', hint: '自动匹配已知接口；识别成功后会记住接口地址和模型。' },
-  openai: { baseURL: '', model: '', hint: '填写服务商提供的 HTTPS 接口地址和模型名，支持 OpenAI 兼容接口。' },
-  anthropic: { baseURL: 'https://ark.cn-beijing.volces.com/api/coding', model: 'doubao-seed-code', hint: 'Anthropic Messages 协议。已预填火山 Coding Plan 地址，模型名可按服务商配置修改。' },
+  auto: { baseURL: '', model: '', hint: '自动匹配接口，会记住地址和模型。' },
+  openai: { baseURL: '', model: '', hint: '填服务商给的接口地址和模型名。' },
+  anthropic: { baseURL: 'https://ark.cn-beijing.volces.com/api/coding', model: 'doubao-seed-code', hint: '已预填火山地址，模型名可改。' },
 };
 const $ = id => document.getElementById(id);
 let config = {};
@@ -70,6 +70,14 @@ const showEngine = () => {
   $('bridgeFields').hidden = api;
   $('bridgeFields').disabled = api;
 };
+
+function showKeyEditor(open) {
+  const hasKey = !!config.api?.apiKey;
+  $('keyEditor').hidden = !open;
+  $('changeKey').hidden = open || !hasKey;
+  $('cancelKeyEdit').hidden = !hasKey;
+  if (!open) $('keyConfirm').hidden = true;
+}
 const showAPI = api => {
   $('provider').value = IFACES[api.iface] ? api.iface : (api.baseURL ? 'openai' : 'auto');
   $('baseURL').value = api.baseURL || '';
@@ -90,7 +98,11 @@ async function refreshKeys() {
   $('keyStatus').textContent = active
     ? `使用中：尾号 ${active.slice(-4)}${list.some(rec => rec.key === active) ? '' : '（未加入已保存列表）'}`
     : '当前未使用 Key';
+  $('keyCurrent').hidden = !active;
   $('clearKey').disabled = !active;
+  $('clearKey').hidden = !active;
+  $('savedKeySettings').hidden = !active && !list.length;
+  showKeyEditor(!active);
   $('savedKeys').replaceChildren();
   for (const rec of list) {
     const isActive = rec.key === active;
@@ -133,6 +145,7 @@ async function requestAPIHostPermission(baseURL, msgId) {
 }
 
 async function changeKey(type, payload, message) {
+  const editing = $('keyEditor').contains(document.activeElement);
   $('appFields').disabled = true;
   out('keyMsg', type === 'KEY_SAVE' ? '正在自动识别接口与模型，请稍候…' : '正在更新 Key…');
   try {
@@ -143,7 +156,10 @@ async function changeKey(type, payload, message) {
       showAPI(config.api || {});
       out('keyMsg', message, 'ok');
     }
-  } finally { $('appFields').disabled = false; }
+  } finally {
+    $('appFields').disabled = false;
+    if (editing && !$('changeKey').hidden) $('changeKey').focus();
+  }
 }
 
 async function saveKey(remember, acknowledge = false) {
@@ -157,20 +173,87 @@ async function saveKey(remember, acknowledge = false) {
   $('keyConfirm').hidden = true;
   if (remember) await changeKey('KEY_SAVE', { key, iface: 'auto' }, '已识别接口并记住 Key');
   else {
-    const api = $('apiDetails').open ? apiFields() : { iface: 'auto', baseURL: '', model: '' };
+    /* 临时 Key 没走自动识别：页面上的接口设置与当前 Key 已保存的一致，说明用户没动过，
+       清掉旧 Key 的地址与模型，答题时由后台按新 Key 重新识别；改过就按页面上的值保存。 */
+    const shown = apiFields();
+    const saved = config.api || {};
+    const same = shown.iface === saved.iface && shown.baseURL === (saved.baseURL || '') && shown.model === (saved.model || '');
+    const api = same ? { iface: 'auto', baseURL: '', model: '' } : shown;
     if (api.baseURL && !(await requestAPIHostPermission(api.baseURL, 'keyMsg'))) return;
-    await changeKey('SET_CONFIG', { api: { apiKey: key, ...api } }, '已临时使用 Key，未加入已保存列表');
+    await changeKey('SET_CONFIG', { api: { apiKey: key, ...api } }, '已设为当前 Key，未加入已保存列表');
   }
 }
 
 $('engine').addEventListener('change', showEngine);
+/* 数字步进器：− / + 按 input 自己的 step、min、max 加减，并触发 change 走原有保存逻辑 */
+for (const button of document.querySelectorAll('.stepper button[data-step]')) {
+  button.addEventListener('click', () => {
+    const input = button.parentElement.querySelector('input');
+    const step = Number(input.step) || 1;
+    const min = input.min === '' ? -Infinity : Number(input.min);
+    const max = input.max === '' ? Infinity : Number(input.max);
+    const next = Math.min(max, Math.max(min, (Number(input.value) || 0) + step * Number(button.dataset.step)));
+    if (next === Number(input.value)) return;
+    input.value = String(Math.round(next * 1000) / 1000);
+    input.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+}
+/* 恢复默认：后台整体回默认（保留 Key），重载页面让所有分区按默认值重新填一遍 */
+const resetConfirm = $('resetConfirm');
+const resetCancel = $('resetCancel');
+const resetGo = $('resetGo');
+$('resetSettings').addEventListener('click', () => {
+  out('resetMsg', '');
+  resetConfirm.showModal();
+});
+resetCancel.addEventListener('click', () => resetConfirm.close());
+resetConfirm.addEventListener('cancel', event => {
+  if (resetGo.disabled) event.preventDefault();
+});
+resetGo.addEventListener('click', async () => {
+  resetGo.disabled = resetCancel.disabled = true;
+  out('resetMsg', '正在恢复默认设置…');
+  const result = await send('RESET_CONFIG');
+  if (!result?.ok) {
+    resetGo.disabled = resetCancel.disabled = false;
+    out('resetMsg', '恢复失败：' + (result?.error || '请重试'), 'err');
+    resetCancel.focus();
+    return;
+  }
+  sessionStorage.setItem('hw-reset-done', '1');
+  location.hash = ''; // 回到默认分区
+  location.reload();
+});
+$('changeKey').addEventListener('click', () => {
+  showKeyEditor(true);
+  $('apiKey').focus();
+});
+$('cancelKeyEdit').addEventListener('click', () => {
+  $('apiKey').value = '';
+  out('keyMsg', '');
+  showKeyEditor(false);
+  $('changeKey').focus();
+});
+$('apiKey').addEventListener('keydown', event => {
+  if (event.key !== 'Enter' || event.isComposing) return;
+  event.preventDefault();
+  $($('keyConfirm').hidden ? 'saveKey' : 'keyConfirmSave').click();
+});
 $('baseURL').addEventListener('change', () => {
   const url = $('baseURL').value;
   const keep = $('model').value;
   refreshModelOptions(url, keep !== CUSTOM_MODEL && modelsFor(url).includes(keep) ? keep : '');
 });
 $('model').addEventListener('change', () => { syncCustomField(); showModelNote($('model').value); });
-$('provider').addEventListener('change', () => showAPI({ iface: $('provider').value, ...IFACES[$('provider').value] }));
+$('provider').addEventListener('change', () => {
+  /* 切换接口类型不动已填的地址和模型；只有地址为空时才整套用该类型的预设 */
+  const preset = IFACES[$('provider').value];
+  $('providerHint').textContent = preset.hint;
+  if ($('baseURL').value.trim() || !preset.baseURL) return;
+  const typed = $('model').value === CUSTOM_MODEL ? $('modelCustom').value.trim() : '';
+  $('baseURL').value = preset.baseURL;
+  refreshModelOptions(preset.baseURL, typed || preset.model);
+});
 $('saveKey').addEventListener('click', () => {
   if (!cleanKey()) { out('keyMsg', '请先粘贴 API Key', 'err'); $('apiKey').focus(); return; }
   if (config.keyWarned) return saveKey(true);
@@ -193,18 +276,17 @@ $('appForm').addEventListener('submit', async event => {
     out('msg', '间隔上限不能小于下限，请调整后再保存', 'err'); $('delayMax').focus(); return;
   }
   if (engine === 'api' && api.iface !== 'auto' && (!api.baseURL || !api.model)) {
-    $('apiDetails').open = true;
     out('msg', '请填写自定义接口地址与模型名，或选择自动识别', 'err'); return;
   }
   if (engine === 'api' && api.baseURL && !(await requestAPIHostPermission(api.baseURL, 'msg'))) return;
   $('appFields').disabled = true;
   out('msg', '正在保存设置…');
-  const payload = { engine, subjMode: $('subjMode').value, rewriteConfirm: $('rewriteConfirm').checked, api, bridge };
+  const payload = { engine, subjMode: $('subjMode').value, rewriteConfirm: $('rewriteConfirm').checked, [engine]: engine === 'api' ? api : bridge };
   const result = await send('SET_CONFIG', payload);
   $('appFields').disabled = false;
   if (result?.ok) {
     config = result.config;
-    out('msg', '设置已保存' + ($('apiKey').value.trim() ? '；新粘贴的 Key 请点「识别并记住」或「临时使用」' : ''), 'ok');
+    out('msg', '设置已保存' + (engine === 'api' && $('apiKey').value.trim() ? '。新粘贴的 Key 请单独保存。' : ''), 'ok');
   } else out('msg', '保存失败：' + (result?.error || '请重试'), 'err');
 });
 
@@ -248,5 +330,7 @@ if ($('taskForm')) {
   $('bridgeViewMode').value = config.bridge?.viewMode === 'window' ? 'window' : 'split';
   showEngine();
   $('appFields').disabled = false;
-  out('msg', '');
+  if (sessionStorage.getItem('hw-reset-done')) out('msg', '已恢复默认设置', 'ok');
+  else out('msg', '');
+  sessionStorage.removeItem('hw-reset-done');
 })();

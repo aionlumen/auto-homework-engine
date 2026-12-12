@@ -56,7 +56,7 @@ try {
     "['app', 'task', 'mem', 'watch', 'diag', 'upd'].includes(payload.section)",
     "['app', 'task', 'mem', 'watch', 'diag'].includes(payload.section)", 'updater settings route');
   sw = removeBetween(sw, '/* —— 更新检查：', 'async function askEngine(', 'service worker update checker');
-  sw = removeBetween(sw, 'const UPDATE_HOST =', 'function cacheKeyOf(', 'native updater');
+  sw = removeBetween(sw, 'const UPDATE_HOST =', 'const imageDataOf =', 'native updater');
   sw = replaceOnce(sw,
     "      } else if (type === 'CHECK_UPDATE') {\n        sendResponse(await checkUpdate(payload.force, payload.cacheOnly));\n      } else if (type === 'HW_RUN_UPDATE') {\n        sendResponse(await runUpdateViaHost());\n      } else if (type === 'DIAG_UPDATE_HOST') {\n        /* 安装完成自检：只 ping 宿主，不启动更新 */\n        sendResponse(await diagUpdateHost());\n      } else if (type === 'UPDATE_PAGE_READY') {\n        sendResponse(await confirmUpdatePage(payload.transactionId, sender));\n      } else if (type === 'OPEN_SETTINGS') {",
     "      } else if (type === 'OPEN_SETTINGS') {", 'service worker updater message handlers');
@@ -82,7 +82,9 @@ try {
   let html = read('settings.html');
   /* 更新那一页用注释标记包着：商店版整块删掉（记忆、诊断在「其他」页不受影响） */
   html = removeBetween(html, '      <!-- hw-upd-start -->', '      <!-- hw-upd-end -->', 'settings updater section');
-  html = replaceOnce(html, '    <button type="button" data-sec="upd" aria-controls="sec-upd">更新</button>\n', '', 'settings update navigation');
+  const updNav = html.match(/^[^\n]*<button[^\n]*data-sec="upd"[^\n]*<\/button>[^\n]*\r?\n/gm) || [];
+  if (updNav.length !== 1) throw new Error(`无法唯一定位 settings update navigation`);
+  html = html.replace(updNav[0], '');
   html = html.replace(/^\s*\.confirm p#updGuidePath\{[^\n]*\}\r?\n/gm, '\n');
   html = html.replace(/^\s*\.update-progress[^\n]*\r?\n/gm, '\n');
   write('settings.html', html);

@@ -18,6 +18,11 @@ const server = http.createServer((req, res) => {
   const pathname = new URL(req.url, 'http://127.0.0.1').pathname;
   res.setHeader('Content-Type', 'text/html;charset=utf-8');
   res.setHeader('Cache-Control', 'no-store');
+  if (pathname === '/icons/icon48.png') {
+    res.setHeader('Content-Type', 'image/png');
+    res.end(fs.readFileSync(path.join(root, 'icons/icon48.png')));
+    return;
+  }
   if (pathname === '/questions') {
     const questions = Array.from({ length: 52 }, (_, i) => `<section class="questionLi" typename="简答题" id="question${i + 1}"><h3 class="mark_name">${i + 1}. 解释第${i + 1}题</h3>${i >= 48 ? '<iframe srcdoc="<body contenteditable=true></body>"></iframe>' : '<textarea></textarea>'}</section>`).join('');
     res.end('<!doctype html><meta charset="utf-8"><title>作业助手 · 本地回归夹具</title><style>body{font:14px system-ui}textarea,iframe{width:300px;height:70px}section{margin-bottom:10px}</style><main>' + questions + '</main><script>' + errors + questionFixture() + 'boot();' + scripts() + ';HW.Panel.init();</script>');

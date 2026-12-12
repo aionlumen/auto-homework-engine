@@ -445,7 +445,15 @@ async function browserChecks() {
     for (let i = 0; i < 100; i++) { if (fn()) return; await wait(20); }
     throw new Error('UI wait timed out');
   };
+  /* 接口与 Key 区现在默认折叠：断言前需要抽屉内容时，先点开。 */
+  window.ensureApiDrawerOpen = async () => {
+    if (ui.querySelector('.apisec').getBoundingClientRect().height === 0) {
+      ui.querySelector('.apitoggle').click();
+      await wait(60);
+    }
+  };
   await check('面板保持中性灰选中态，刷课使用默认播放设置', async () => {
+    await ensureApiDrawerOpen();
     await until(() => ui.querySelector('.apisec').getBoundingClientRect().height > 0);
     const input = ui.querySelector('.keyinput');
     input.focus(); await wait(200);
@@ -735,6 +743,21 @@ async function browserChecks() {
     ui.querySelector('.ddlist:not(.hidden) [data-id="' + mode + '"]').click();
     await wait(100);
   };
+  /* 免费模式并入解题模式后，引擎靠标题徽章单击切换；这两个 helper 负责保证落到指定引擎。 */
+  window.ensureBridgeEngine = async () => {
+    if (!testStore.config || testStore.config.engine !== 'bridge') {
+      ui.querySelector('.badge').click();
+      await wait(120);
+    }
+    return testStore.config.engine;
+  };
+  window.ensureApiEngine = async () => {
+    if (testStore.config && testStore.config.engine === 'bridge') {
+      ui.querySelector('.badge').click();
+      await wait(120);
+    }
+    return testStore.config.engine;
+  };
   await check('API 可切换写题和刷课独立界面，下拉支持键盘操作', async () => {
     await setPanelMode('watch');
     ok(ui.querySelector('.watchview').getBoundingClientRect().height > 0);
@@ -749,15 +772,21 @@ async function browserChecks() {
     ok(ui.querySelector('.btnrow').getBoundingClientRect().height > 0);
     ok(ui.querySelector('.watchview').getBoundingClientRect().height === 0);
   });
-  await check('模式直接在解题API、刷课API和免费模式之间切换并保存引擎', async () => {
-    await setPanelMode('bridge');
+  await check('解题模式用标题徽章单击切换引擎，刷课与任务跟进仍用下拉', async () => {
+    /* 免费模式已并入「解题模式」：引擎不再由下拉产生，改点标题徽章。 */
+    await setPanelMode('homework');
+    ok(ui.querySelector('.modeslot .ddname').textContent === '解题模式');
+    const badge = ui.querySelector('.badge');
+    badge.click(); await wait(120);
     ok(testStore.config.engine === 'bridge' && testStore.config.panelMode === 'homework');
-    ok(ui.querySelector('.modeslot .ddname').textContent === '免费模式');
+    ok(badge.textContent === '解题·豆包');
+    badge.click(); await wait(120);
+    ok(testStore.config.engine === 'api' && badge.textContent === '解题·API');
     await setPanelMode('watch');
     ok(testStore.config.engine === 'api' && testStore.config.panelMode === 'watch');
     ok(ui.querySelector('.modeslot .ddname').textContent === '刷课（API）');
     await setPanelMode('homework');
-    ok(ui.querySelector('.modeslot .ddname').textContent === '解题（API）');
+    ok(ui.querySelector('.modeslot .ddname').textContent === '解题模式');
     const input = ui.querySelector('.keyinput'), label = ui.querySelector('.keylabel');
     input.value = ''; input.blur(); await wait(220);
     const before = label.getBoundingClientRect().top;
@@ -788,13 +817,13 @@ async function browserChecks() {
       setExternalConfig({ panelMode: 'watch' });
       await until(() => ui.querySelector('.watchview').getBoundingClientRect().height > 0);
       setExternalConfig({ engine: 'bridge', api: { apiKey: '' } });
-      await until(() => ui.querySelector('.badge').textContent.includes('免费模式'));
+      await until(() => ui.querySelector('.badge').textContent.includes('解题·豆包'));
       ok(ui.querySelector('.watchview').getBoundingClientRect().height === 0, '豆包引擎仍显示仅 API 支持的刷课界面');
       ok(ui.querySelector('.moderow').getBoundingClientRect().height > 0);
-      ok(ui.querySelector('.modeslot .ddname').textContent === '免费模式');
+      ok(ui.querySelector('.modeslot .ddname').textContent === '解题模式');
       ok(ui.querySelector('.apisec').getBoundingClientRect().height === 0, '豆包引擎仍显示 API 配置');
       setExternalConfig({ engine: 'api', panelMode: 'homework', api: { apiKey: 'fixture-only' } });
-      await until(() => ui.querySelector('.badge').textContent === 'API' && ui.querySelector('.moderow').getBoundingClientRect().height > 0);
+      await until(() => ui.querySelector('.badge').textContent === '解题·API' && ui.querySelector('.moderow').getBoundingClientRect().height > 0);
       ok(ui.querySelector('.keylabel').textContent.includes('only') && !ui.querySelector('.v2input'));
       ok(ui.querySelector('.btnrow').getBoundingClientRect().height > 0);
     } finally {
@@ -802,20 +831,17 @@ async function browserChecks() {
       await wait(50);
     }
   });
-  await check('豆包模式可点击并排查看，失败有提示，不自动开始答题', async () => {
-    await setPanelMode('bridge');
-    const button=ui.querySelector('.bridgesplit');
-    ok(!ui.querySelector('.bridgebar').classList.contains('hidden'));
-    const before=testCalls.filter(type=>type==='HW_START').length;
-    button.click();ok(button.disabled && button.getAttribute('aria-busy')==='true');
-    await until(()=>!button.disabled);
-    ok(testCalls.includes('HW_BRIDGE_SPLIT') && ui.querySelector('.bridgestatus').textContent.includes('已并排显示'));
-    window.bridgeSplitResult={ok:false,error:'当前浏览器不支持一键分屏，请用 Edge 工具栏的分屏按钮选择豆包页面'};
-    button.click();await until(()=>!button.disabled);
-    ok(ui.querySelector('.bridgestatus').textContent.includes('工具栏'));
-    ok(testCalls.filter(type=>type==='HW_START').length===before);
-    delete window.bridgeSplitResult;
-    await setPanelMode('homework');ok(ui.querySelector('.bridgebar').classList.contains('hidden'));
+  await check('豆包引擎走解题模式，面板标记 bridgemode 且不残留分屏控件', async () => {
+    /* 免费模式已并入解题模式：切到豆包 = 回解题模式 + 点徽章切引擎。
+       分屏按钮已在旧版移除，这里只验证引擎落地与面板标记。 */
+    await setPanelMode('homework');
+    ok(await ensureBridgeEngine() === 'bridge');
+    ok(ui.querySelector('.badge').textContent === '解题·豆包');
+    ok(ui.querySelector('.panel').classList.contains('bridgemode'));
+    ok(ui.querySelector('.watchview').getBoundingClientRect().height === 0, '豆包引擎不该显示刷课界面');
+    ok(!ui.querySelector('.bridgesplit,.bridgebar'), '分屏控件应已移除');
+    ok(ui.querySelector('.start').getBoundingClientRect().height > 0, '开始入口应保留');
+    ok(await ensureApiEngine() === 'api');
   });
   await check('课程名后显示预计用时，完成课程默认折叠，进度和用时更新保留勾选', async () => {
     const extra = document.createElement('div');
@@ -1252,13 +1278,13 @@ try {
       if (baseline === 'squat') {
         await evaluate('(()=>{const p=document.querySelector("#hw-panel-host").shadowRoot.querySelector(".panel");p.style.height="auto";p.style.minHeight="380px";})()');
       } else {
-        await evaluate('(()=>{setExternalConfig({engine:"bridge",panelMode:"homework"});const s=document.querySelector("#hw-panel-host").shadowRoot,p=s.querySelector(".panel");s.querySelector(".bridgebar").classList.add("hidden");p.style.width="360px";p.style.height="792px";s.querySelector(".list").style.height="170px";})()');
+        await evaluate('(()=>{setExternalConfig({engine:"bridge",panelMode:"homework"});const s=document.querySelector("#hw-panel-host").shadowRoot,p=s.querySelector(".panel");p.style.width="360px";p.style.height="792px";s.querySelector(".logwrap").style.cssText="flex:none;max-height:none;height:560px";})()');
       }
       await pause(250);
       const geometry = await measurePanel();
       assert.throws(() => assertSlenderPanel(geometry), baseline === 'squat' ? /未保持修长比例/ : /日志留白超过/, '诊断未拒绝矮胖或空白过多的旧布局');
     } finally {
-      await evaluate(`(()=>{setExternalConfig({engine:'api',panelMode:'homework',api:{apiKey:'fixture-only'}});const s=document.querySelector('#hw-panel-host').shadowRoot,p=s.querySelector('.panel'),list=s.querySelector('.list');${panelStyle === null ? "p.removeAttribute('style')" : `p.setAttribute('style',${JSON.stringify(panelStyle)})`};${listStyle === null ? "list.removeAttribute('style')" : `list.setAttribute('style',${JSON.stringify(listStyle)})`};})()`);
+      await evaluate(`(()=>{setExternalConfig({engine:'api',panelMode:'homework',api:{apiKey:'fixture-only'}});const s=document.querySelector('#hw-panel-host').shadowRoot,p=s.querySelector('.panel'),list=s.querySelector('.list');s.querySelector('.logwrap').removeAttribute('style');${panelStyle === null ? "p.removeAttribute('style')" : `p.setAttribute('style',${JSON.stringify(panelStyle)})`};${listStyle === null ? "list.removeAttribute('style')" : `list.setAttribute('style',${JSON.stringify(listStyle)})`};})()`);
       await pause(250);
     }
   }

@@ -8,7 +8,11 @@
   const TYPES = new Set(['choice', 'multi', 'judge', 'blank', 'subjective', 'discuss']);
   /* 讨论（话题回复）与简答同属自由文本作答，只是题型标签与页面来源不同 */
   const TEXT_TYPES = new Set(['subjective', 'discuss']);
-  const questionRoot = el => el?.closest('.questionLi,.TiMu,.mark_item,.q-item,.question-item,.question,.exam-question,.topic-item,fieldset') ||
+  const QUESTION = '.questionLi,.TiMu,.mark_item,.q-item,.question-item,.question,.exam-question,.topic-item';
+  const OPTION_ROW = '.answerBg,.optionRadio,.optionCheckbox,[role="radio"],[role="checkbox"],.question-item .option-list > li';
+  const NATIVE_OPTION = 'input[type="radio"],input[type="checkbox"]';
+  const FIELD_KINDS = ['text', 'editable', 'editor', 'select'];
+  const questionRoot = el => el?.closest(QUESTION + ',fieldset') ||
     (el?.matches('.topicDetail_editContainer textarea') ? el.closest('.topicDetail_editContainer') : null);
   // 页面混用 encodeURIComponent 与旧 escape 的 %uXXXX；先展开旧 Unicode 编码，再按 JSON 读取。
   const formulaData = img => JSON.parse(decodeURIComponent((img.getAttribute('data') || '')
@@ -96,7 +100,7 @@
       if (editor) ids.set(editor, id);
       if (seq > 12000) throw new Error('页面结构过多，请收起无关内容后重新检测');
       let kind = '';
-      if (el.matches('input[type="radio"],input[type="checkbox"],[role="radio"],[role="checkbox"],.answerBg') ||
+      if (el.matches(NATIVE_OPTION + ',' + OPTION_ROW) ||
           (el.matches('label') && !el.querySelector('input:not([type="radio"]):not([type="checkbox"]),textarea'))) kind = 'option';
       else if (el.matches('input[type="file"],[draggable="true"]')) kind = el.matches('input[type="file"]') && el.closest('.topicDetail_editContainer') ? '' : 'unsupported';
       else if (el.matches('select') || sharedOptions(el)) kind = 'select';
@@ -208,8 +212,8 @@
       if (!snapshot || snapshot.url !== location.href) return false;
       if (snapshot.sourceDocument?.defaultView?.document !== snapshot.sourceDocument) return false;
       const current = collect(snapshot.sourceDocument);
-      const controls = (s) => [...s.refs.values()].filter(({ el, kind }) => ['text', 'editable', 'editor', 'select', 'unsupported'].includes(kind) ||
-        el.matches('input[type="radio"],input[type="checkbox"],[role="radio"],[role="checkbox"],.answerBg')).map(({ el }) => el);
+      const controls = (s) => [...s.refs.values()].filter(({ el, kind }) => FIELD_KINDS.includes(kind) || kind === 'unsupported' ||
+        el.matches(NATIVE_OPTION + ',' + OPTION_ROW)).map(({ el }) => el);
       const before = controls(snapshot);
       const now = new Set(controls(current));
       if (before.length !== now.size || before.some((el) => !now.has(el))) return false;
@@ -231,8 +235,65 @@
     } catch { return false; }
   }
 
-  function bind(snapshot, items) {
-    if (!Array.isArray(items)) throw new Error('AI 返回的题目列表格式错误，请重新检测');
+  function optionDetails(candidate, container) {
+    const row = candidate.closest(OPTION_ROW);
+    const el = row && container.contains(row) ? row : candidate;
+    const native = el.matches(NATIVE_OPTION) ? el : el.control || el.querySelector(NATIVE_OPTION);
+    const label = native && (native.closest('label') || native.labels?.[0] ||
+      (native.nextElementSibling?.matches('label') ? native.nextElementSibling : null) ||
+      (native.previousElementSibling?.matches('label') ? native.previousElementSibling : null));
+    const text = textOf(label || el) || norm(el.getAttribute('aria-label'));
+    const keyEl = el.querySelector('[class*="num_option"]');
+    const key = norm(keyEl?.textContent) || text.match(/^([A-H])[.、．:：)）\s]+/)?.[1];
+    const mark = el.querySelector('[data="true"],[data="false"],b.ri,b.wr') || el;
+    const truth = mark.getAttribute('data');
+    const plain = text.replace(/^[A-H][.、．:：)）\s]+/, '');
+    const judgeKey = truth === 'true' || mark.matches('b.ri') ? 'T' : truth === 'false' || mark.matches('b.wr') ? 'F'
+      : /^(对|正确|是|真|true|T|√|✔|✓)$/i.test(plain) ? 'T' : /^(错|错误|误|否|假|false|F|×|✘|✗)$/i.test(plain) ? 'F' : '';
+    return { el, native, text, key, judgeKey, keyEl };
+  }
+
+  function completeTargets(snapshot, item) {
+    const root = snapshot.refs.get(item.containerId)?.el;
+    if (!root?.matches(QUESTION + ',fieldset,section,article,[role="group"]')) return item;
+    // 只在单题范围内补全。其他子题的控件及虚构编号仍交给原校验拒绝。
+    const nested = root.matches(QUESTION) ? QUESTION : QUESTION + ',fieldset,section,article';
+    if (root.querySelector(nested) || (root.closest(QUESTION) && !root.matches(QUESTION))) return item;
+    const { options: modelOptions = [], inputIds: modelInputs = [] } = item;
+    const refs = [...modelInputs, ...modelOptions.map(({ targetId }) => targetId)].filter(Boolean);
+    if (refs.some(id => !snapshot.refs.has(id) || !root.contains(snapshot.refs.get(id).el))) return item;
+    if (['blank', 'subjective', 'discuss'].includes(item.type) && !modelOptions.length) {
+      const inputIds = [...root.querySelectorAll('input,textarea,select,iframe,[contenteditable],.B-answerCon')]
+        .map(el => snapshot.ids.get(el)).filter(id => FIELD_KINDS.includes(snapshot.refs.get(id)?.kind));
+      if (inputIds.length && (item.type === 'blank' || inputIds.length === 1) &&
+          refs.every(id => inputIds.includes(id))) return { ...item, options: modelOptions, inputIds };
+    }
+    if (['choice', 'multi', 'judge'].includes(item.type) && !modelInputs.length) {
+      const candidates = new Map();
+      for (const control of root.querySelectorAll(NATIVE_OPTION + ',' + OPTION_ROW)) {
+        if (snapshot.refs.get(snapshot.ids.get(control))?.kind !== 'option') continue;
+        const option = optionDetails(control, root);
+        if (!option.native?.disabled) candidates.set(option.native || option.el, option);
+      }
+      const options = [...candidates.values()];
+      if (options.length < 2 || options.length > 8 ||
+          new Set(options.map(({ el }) => el.closest('.option-list,[role="radiogroup"]'))).size > 1 ||
+          refs.some(id => {
+            const option = optionDetails(snapshot.refs.get(id).el, root);
+            return !candidates.has(option.native || option.el);
+          })) return item;
+      const targets = options.map(({ el, native, key, judgeKey }, index) => ({
+        key: item.type === 'judge' ? judgeKey : /^[A-H]$/.test(key) ? key : 'ABCDEFGH'[index],
+        targetId: snapshot.ids.get(el) || snapshot.ids.get(native),
+      }));
+      if (targets.every(o => o.key) && new Set(targets.map(o => o.key)).size === targets.length) return { ...item, inputIds: modelInputs, options: targets };
+    }
+    return item;
+  }
+
+  function bind(snapshot, nativeItems, aiItems = []) {
+    if (!Array.isArray(nativeItems) || !Array.isArray(aiItems)) throw new Error('AI 返回的题目列表格式错误，请重新检测');
+    const items = [...nativeItems, ...aiItems.map(item => completeTargets(snapshot, item))];
     snapshot.scopeIds = new Set(items.flatMap((q) => [q.containerId, ...(q.contextIds || []), ...(q.inputIds || []), ...(q.options || []).map((o) => o.targetId)])
       .filter((id) => snapshot.refs.has(id)));
     if (!isCurrent(snapshot)) throw new Error('页面已变化，请重新检测题目');
@@ -298,9 +359,8 @@
             const validKey = item.type === 'judge' ? /^[TF]$/ : /^[A-H]$/;
             if (!validKey.test(option.key)) throw new Error('选项编号无效');
             const candidate = get(option.targetId, ['option']);
-            const row = candidate.closest('.answerBg,[role="radio"],[role="checkbox"]');
-            const el = row && container.contains(row) ? row : candidate;
-            const native = el.matches('input[type="radio"],input[type="checkbox"]') ? el : el.control || el.querySelector('input[type="radio"],input[type="checkbox"]');
+            const { el, native, key: pageKey, keyEl, judgeKey, text: pageText } = optionDetails(candidate, container);
+            if (el.matches('[aria-disabled="true"],:disabled') || (native && !container.contains(native))) throw new Error('选项不可用');
             if (native) {
               if (native.disabled) throw new Error('选项不可用');
               /* 单选/判断在通用页面里常用 checkbox + 脚本互斥实现，控件类型不能作为题型唯一依据。
@@ -308,25 +368,14 @@
               if (item.type === 'multi' ? native.type !== 'checkbox' : !['radio', 'checkbox'].includes(native.type)) throw new Error('题型与页面选项控件不一致');
             }
             const clickEl = el.matches('input') ? null : el;
-            /* 选项文字可能在紧邻的 label 里：label 未用 for 关联时 input.labels 为空。 */
-            const optionLabel = native && (native.closest('label') || native.labels?.[0] ||
-              (native.nextElementSibling?.matches?.('label') ? native.nextElementSibling : null) ||
-              (native.previousElementSibling?.matches?.('label') ? native.previousElementSibling : null));
-            let text = textOf(optionLabel || el);
-            const pageKey = norm(el.querySelector('[class*="num_option"]')?.textContent) || text.match(/^([A-H])[.、．:：)）\s]+/)?.[1];
+            let text = pageText;
             if (item.type !== 'judge' && /^[A-H]$/.test(pageKey || '') && option.key !== pageKey) throw new Error('AI 返回的选项编号与页面不一致');
             if (item.type === 'judge') {
-              const mark = el.querySelector('[data="true"],[data="false"],b.ri,b.wr') || el;
-              const truth = mark.getAttribute('data');
-              if (truth === 'true' || mark.matches('b.ri')) text = '对';
-              else if (truth === 'false' || mark.matches('b.wr')) text = '错';
-              else if (!/^(?:[A-H][.、．:：)）\s]*)?(对|错|正确|错误|是|否|真|假|true|false|T|F|√|×)$/i.test(text)) throw new Error('判断题真值无法确认');
-              const plain = text.replace(/^[A-H][.、．:：)）\s]+/, '');
-              const key = /^(对|正确|是|真|true|T|√)$/i.test(plain) ? 'T' : 'F';
-              if (option.key !== key) throw new Error('AI 返回的判断题真值与页面不一致');
-              text = key === 'T' ? '对' : '错';
+              if (!judgeKey) throw new Error('判断题真值无法确认');
+              if (option.key !== judgeKey) throw new Error('AI 返回的判断题真值与页面不一致');
+              text = judgeKey === 'T' ? '对' : '错';
             }
-            labels.push({ key: option.key, text, input: native, clickEl });
+            labels.push({ key: option.key, text, input: native, clickEl, keyEl: el.matches('.answerBg') ? keyEl : null });
             targetIds.push(snapshot.ids.get(native || el));
           }
           if (new Set(labels.map((l) => l.key)).size !== labels.length) throw new Error('选项编号重复');
@@ -347,7 +396,7 @@
         }
         if (new Set(targetIds).size !== targetIds.length) throw new Error('答题位置重复');
         const targetEls = targetIds.map((id) => snapshot.refs.get(id)?.el);
-        const groups = targetEls.map((el) => el.closest('.questionLi,.TiMu,.mark_item,.q-item,.question-item,.question,.exam-question,.topic-item') || el.closest('fieldset,[role="group"],[role="radiogroup"],section,article'));
+        const groups = targetEls.map((el) => el.closest(QUESTION) || el.closest('fieldset,[role="group"],[role="radiogroup"],section,article'));
         if (groups.some(Boolean) && new Set(groups).size > 1) throw new Error('答题位置属于不同的题目区域');
         const radios = labels.map((l) => l.input).filter((el) => el?.type === 'radio');
         if (radios.length && (new Set(radios.map((el) => el.name)).size > 1 || new Set(radios.map((el) => el.form)).size > 1)) throw new Error('选项属于不同的单选组');
@@ -396,7 +445,7 @@
         addPending({ containerId: id, stem: kind === 'unavailable' ? '无法读取的嵌入区域' : '尚不支持的答题控件' }, kind === 'unavailable' ? '此区域不可读取，需要人工确认' : '此区域尚不能可靠填写，需要人工确认');
         continue;
       }
-      if (!['text', 'editable', 'editor', 'select'].includes(kind) && !el.matches('input[type="radio"],input[type="checkbox"],[role="radio"],[role="checkbox"]')) continue;
+      if (!FIELD_KINDS.includes(kind) && !el.matches(NATIVE_OPTION + ',[role="radio"],[role="checkbox"]')) continue;
       if (occupied.has(id) || assignedOptions.has(el) || blocked.has(id) || pendingRoots.some((r) => r.contains(el))) continue;
       const container = questionRoot(el) || el.closest('section,article,[role="group"]') || el.parentElement;
       addPending({ containerId: snapshot.ids.get(container), stem: '尚未识别的答题区域' }, 'AI 未能识别此答题区域，请重新检测或导出页面结构');
@@ -411,7 +460,7 @@
   /* 题干信息不全：指的课本页码、课堂内容、单元词汇，或依赖没下发的材料。
      这类题 AI 只能编，必须拦下来让人确认（用户 2026-11-20 明确要求）。 */
   const INCOMPLETE = [
-    [/(?:第\s*\d+\s*页|p\.?\s*\d+)/i, '题干指到课本页码'],
+    [/(?:第\s*\d+\s*页|\bp\.?\s*\d+\b)/i, '题干指到课本页码'],
     [/(课本|教材|练习册|讲义|导学案|书本)/, '题干指到课本/教材内容'],
     [/(今天|上课|课上|课堂)(所学|学的|讲过的?|讲的)/, '题干指到课堂所讲内容'],
     [/(本|这|该|第[一二三四五六七八九十\d]+)\s*(单元|章节|课|讲)?\s*(的)?\s*(单词|词汇|短语|语法|课文)/, '题干指到单元里的词汇/课文'],
@@ -425,10 +474,11 @@
   function incomplete(stem) {
     const t = norm(stem);
     if (!t) return '题干为空';
-    // 已给出材料时，出处里的出版页码不是另读教材的要求。
-    const prompt = /材料\s*(?:\d+|[一二三四五六七八九十]+)(?:\s|[：:])/.test(t)
-      ? t.replace(/(?:摘自|选自)[^。！？]*?出版社\s*\d{4}\s*年版\s*[，,]\s*第\s*\d+\s*页/g, '')
-      : t;
+    // 跳过完整题干或材料后的出处，正文中的阅读要求仍要检查。
+    const body = t.replace(/([。！？!?；;”」』])\s*《[^》]+》\s*[,，]?\s*(?:第\s*\d+\s*页|p\.?\s*\d+)\s*[。.]?$/i, '$1');
+    const prompt = /材料\s*(?:\d+|[一二三四五六七八九十]+)(?:\s|[：:])/.test(body)
+      ? body.replace(/(?:摘自|选自)[^。！？]*?出版社\s*\d{4}\s*年版\s*[，,]\s*第\s*\d+\s*页/g, '')
+      : body;
     for (const [re, why] of INCOMPLETE) if (re.test(prompt)) return why;
     return '';
   }

@@ -41,6 +41,11 @@ const root = { matches: () => true, querySelectorAll: () => [], contains: () => 
 const shared = { matches: () => false, querySelector: () => img, querySelectorAll: () => [img] };
 const fallback = await ctx.window.HW.QuestionImages.collect({ el: { root, contexts: [shared] } }, async () => { throw Error('无法读取原图'); }, async () => 'data:image/png;base64,AA==');
 assert.equal(fallback[0], 'data:image/png;base64,AA==');
+const embedded = { src: 'data:image/png;base64,BB==' };
+const mixed = { el: { root, contexts: [{ querySelectorAll: () => [img, embedded] }] } };
+const images = await ctx.window.HW.QuestionImages.collect(mixed, async () => '', async () => 'data:image/png;base64,AA==');
+assert.deepEqual([...images], ['data:image/png;base64,AA==', embedded.src], '补截图不能被挪到其他图片之后');
+await assert.rejects(ctx.window.HW.QuestionImages.collect(mixed, async () => '', async () => { throw Error('截图失败'); }), /图片读取失败|截图失败/);
 let finishFirst, secondStarted = false;
 const firstCapture = new Promise((_, reject) => { finishFirst = reject; });
 let firstStarted;

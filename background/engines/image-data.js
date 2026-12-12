@@ -34,7 +34,7 @@ function checkUrl(src) {
 
 export async function readQuestionImage(src, fetcher = fetch) {
   const url = checkUrl(src);
-  const response = await fetcher(url.href, { credentials: 'omit', redirect: 'follow' });
+  const response = await fetcher(url.href, { credentials: 'omit', redirect: 'follow', signal: AbortSignal.timeout(8000) });
   /* 跳转后可能落到别处：最终地址再过一遍同样的检查，防止被 302 引到内网。 */
   if (response.url) checkUrl(response.url);
   if (!response.ok) throw new Error('题目图片读取失败 HTTP ' + response.status);

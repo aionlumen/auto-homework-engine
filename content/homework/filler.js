@@ -91,14 +91,16 @@
       ? input.closest('label')
       : null;
     const clickEl = input && l.clickEl?.matches('.optionRadio,.optionCheckbox') ? input : l.clickEl || hiddenLabel || input;
+    /* 状态从 clickEl 读（aria-checked / 选中类在选项外层），点击落在 keyEl（考试页绑定在字母 span 上） */
+    const hit = l.keyEl || clickEl;
     const isSel = stateOf(l);
-    clickEl.scrollIntoView({ block: 'center' });
+    hit.scrollIntoView({ block: 'center' });
     if (wantChecked !== isSel) {
       if (input && clickEl === input) {
         input.click(); // 原生 input：radio 重复点击不会取消、checkbox 由 wantChecked 精确控制
       } else if (wantChecked) {
-        toggleSafeClick(clickEl);
-      } else clickEl.click();
+        toggleSafeClick(hit);
+      } else hit.click();
     }
     if (input && wantChecked && !input.checked) {
       input.checked = true; // 兜底：个别框架拦截了 click 事件
@@ -165,7 +167,7 @@
     return matches[0];
   }
 
-  async function fill(q, answer) {
+  async function fill(q, answer, { keepFilled = false } = {}) {
     const type = q.meta.type;
     /* 主观题（含写作题）保留换行与行首空格——分段与标题近似居中全靠它们；
        只统一 CRLF，不做 norm()（那会把作文压成一行，0.4.6 及以前的第二个压平点）。
@@ -185,7 +187,8 @@
       const markedSet = () => new Set(q.el.labels.filter((l) => isLabelSelected(l, selClass)).map((l) => l.key));
       const valLetters = () => new Set((String(q.el.stateInput.value || '').toUpperCase().match(/[A-H]/g) || []));
       const useMarked = q.el.labels.some((l) => spanOf(l));
-      const readSet = () => (useMarked ? markedSet() : valLetters());
+      const examChoice = HW.Extractor?.isExamChoice?.(q);
+      const readSet = () => examChoice ? new Set(HW.Extractor.currentAnswer(q)) : (useMarked ? markedSet() : valLetters());
       const sameAs = (set, want) => set.size === want.size && [...want].every((k) => set.has(k));
 
       if (type === 'judge') {
@@ -197,7 +200,7 @@
           q.el.labels.find((l) => (wantKey === 'T' ? JUDGE_TRUE : JUDGE_FALSE).test(plainLabel(l.text)));
         if (!target) throw new Error('未找到对应的 对/错 选项');
         if (!readSet().has(target.key)) {
-          if (target.clickEl) target.clickEl.click();
+          (target.keyEl || target.clickEl)?.click();
           await sleep(350);
         }
         if (!readSet().has(target.key)) {
@@ -220,13 +223,16 @@
       // 批量同帧点击会让超星处理器基于旧状态互相覆盖（导出页实测：value=ACD 但 UI 只有 B）。
       for (let step = 0; step < 14; step++) {
         const has = readSet();
-        if (sameAs(has, wantSet)) return; // 已一致：幂等，绝不重复点击
+        if (sameAs(has, wantSet)) {
+          if (!examChoice || sameAs(valLetters(), wantSet)) return;
+          break; // 考试页的蓝色选中更新后，隐藏答案字段仍可能落后一项
+        }
         const missing = [...wantSet].find((k) => !has.has(k));
         const extra = [...has].find((k) => !wantSet.has(k));
         const key = missing || extra;
         const target = q.el.labels.find((l) => l.key === key);
         if (!target || !target.clickEl) break;
-        target.clickEl.click();
+        (target.keyEl || target.clickEl).click();
         await sleep(400);
         if (sameAs(readSet(), has)) break; // 点击无效（处理器损坏）→ 走兜底
       }
@@ -239,7 +245,7 @@
         if (sp) sp.classList.toggle(selClass, wantSet.has(l.key));
       }
       for (const l of q.el.labels) {
-        if (l.clickEl && l.clickEl.hasAttribute('aria-checked')) l.clickEl.setAttribute('aria-checked', String(wantSet.has(l.key)));
+        if (l.clickEl && (examChoice || l.clickEl.hasAttribute('aria-checked'))) l.clickEl.setAttribute('aria-checked', String(wantSet.has(l.key)));
       }
       return;
     }
@@ -277,9 +283,12 @@
     if (type === 'blank') {
       const fields = blankFields(q);
       const parts = blankParts(ans, fields.length);
+      const existing = keepFilled ? HW.Extractor.blankValues(q) : [];
+      existing.forEach((value, i) => { if (value) parts[i] = value; });
       // 先验证全部下拉值，再按页面顺序填写混合控件，避免错位或补写重复答案。
-      const choices = fields.map((el, i) => el.tagName === 'SELECT' || HW.AIDetection?.sharedOptions(el) ? selectOption(el, parts[i]) : null);
+      const choices = fields.map((el, i) => !existing[i] && (el.tagName === 'SELECT' || HW.AIDetection?.sharedOptions(el)) ? selectOption(el, parts[i]) : null);
       for (let i = 0; i < fields.length; i++) {
+        if (existing[i]) continue;
         const el = fields[i];
         if (choices[i]?.clickEl) {
           const target = choices[i].clickEl;
@@ -298,10 +307,10 @@
           Object.getOwnPropertyDescriptor(el.ownerDocument.defaultView.HTMLSelectElement.prototype, 'value').set.call(el, choices[i].value);
           fire(el);
           el.blur();
-        } else if (el.tagName === 'IFRAME') fillRichEditor(el, parts[i]);
+        } else if (el.tagName === 'IFRAME') fillRichEditor(el, parts[i], null, keepFilled);
         else { setNativeValue(el, parts[i]); el.blur(); }
       }
-      return;
+      return keepFilled ? JSON.stringify(parts) : undefined;
     }
 
     if (TEXT_TYPES.has(type)) {
@@ -317,7 +326,7 @@
   }
 
   /* 往 iframe 富文本编辑器（UEditor 类）写入答案：优先 execCommand 键入，失败退回 innerHTML */
-  function fillRichEditor(iframeEl, text, editable) {
+  function fillRichEditor(iframeEl, text, editable, preventScroll = false) {
     const opener = iframeEl?.closest('.blankItemInp')?.querySelector('.InpDIV');
     if (opener?.getClientRects().length) opener.click();
     let doc;
@@ -328,7 +337,7 @@
     }
     if (!doc || !doc.body) throw new Error('富文本编辑器不可访问');
     const body = editable || doc.body;
-    body.focus();
+    body.focus({ preventScroll });
     let ok = false;
     try {
       const range = doc.createRange();
@@ -368,6 +377,10 @@
       if (targets.some(el => el.isConnected === false)) return false;
       // 超星：可见选中标记（字母圈 check_answer 类）为真相；无标记元素时回退隐藏 input
       if (q.el.stateInput && (type === 'choice' || type === 'multi' || type === 'judge')) {
+        if (HW.Extractor?.isExamChoice?.(q)) {
+          const want = lettersOf(ans);
+          return want.length === 1 && HW.Extractor.currentAnswer(q) === want[0] && q.el.stateInput.value === want[0];
+        }
         const rowsWithSpan = q.el.labels.filter((l) => l.clickEl && l.clickEl.querySelector('[class*="num_option"]'));
         if (rowsWithSpan.length === q.el.labels.length && q.el.labels.length) {
           const selClass = labelSelClass(q.el.labels);

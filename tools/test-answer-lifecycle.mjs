@@ -49,8 +49,9 @@ for (const auto of [true, false]) {
   assert.equal(f.answer().length, 2, '缩短等待后漏掉了下一题');
   assert.equal(f.done().length, 0, '最后一题回执前提前完成');
   await f.ack(f.answer()[1]);
-  await wait(400);
+  await wait(30);
   assert.equal(f.done().length, 1);
+  assert.deepEqual(f.delays, [30000, auto ? 100 : 300, 30000], '最后一题回执后无需再等题间停顿');
   console.log('PASS 题间提速仍等待每题填写回执，人工模式保持原间隔：auto=' + auto);
 }
 for (const auto of [true, false]) {
@@ -229,7 +230,7 @@ for (const auto of [false, true]) {
 {
   const f = fixture();
   let calls = 0;
-  f.context.cached = async () => ({ answer: 'A', note: '复核不一致，采用初答继续' });
+  f.context.cached = async () => ({ answer: 'A', verified: true, note: '复核不一致，采用初答继续' });
   f.context.askEngine = async () => { calls++; return { answer: 'B' }; };
   await f.context.startRun([{ type: 'choice' }], 7, 'https://mooc1.chaoxing.com/test', true);
   await wait(30);

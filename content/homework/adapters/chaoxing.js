@@ -12,6 +12,23 @@
   const norm = (s) => (s || '').replace(/\s+/g, ' ').trim();
   const textOf = el => window.HW.AIDetection?.textOf?.(el) || norm(el?.textContent);
   const TOPIC_LABEL = /^(?:主题讨论|课堂讨论|课程讨论|讨论题|讨论)[\s:：。.!！?？]*$/;
+  /* 考试页（exam-ans）没有 typename / answertype：题块 id 是 sigleQuestionDiv_<qid>，
+     题型写在题号旁的 aria-label「(多选题, 2.0 分)」里，个别页面有 typeName<qid> 隐藏项。 */
+  const KIND = { 单选题: 'choice', 多选题: 'multi', 判断题: 'judge', 填空题: 'blank', 简答题: 'subjective', 论述题: 'subjective', 编程题: 'subjective' };
+  const NAMED = /\((单选题|多选题|判断题|填空题|简答题|论述题|编程题)/;
+  const qidOf = (q) => {
+    const raw = (q.id || '').replace(/^question/, '');
+    if (/^\d+$/.test(raw)) return raw;
+    return (/\d{5,}/.exec(q.id || '') || [])[0] || '';
+  };
+  const examType = (q) => {
+    const named = norm(q.querySelector('input[name^="typeName"]')?.value);
+    if (KIND[named]) return KIND[named];
+    const label = norm(q.querySelector('.mark_name .colorShallow')?.getAttribute('aria-label') ||
+      q.querySelector('.mark_name .colorShallow')?.textContent);
+    const m = NAMED.exec(label);
+    return m ? KIND[m[1]] : '';
+  };
 
   const CX = {
     discussion(doc = document) {
@@ -28,7 +45,8 @@
       return { title, box, completed, body, stem };
     },
     match(doc = document) {
-      return !!doc.querySelector('.questionLi[typename],#answer_form .question-item') || !!CX.discussion(doc);
+      /* 考试页/整卷预览页的题块没有 typename，但一定有 .stem_answer 作答区 */
+      return !!doc.querySelector('.questionLi[typename],#answer_form .question-item,.questionLi .stem_answer') || !!CX.discussion(doc);
     },
     /* 已提交查看页：题块可读但没有任何答题控件，只供「解析本题」只读使用。
        通用提取器要求题块含 input/textarea/li，填空题（dl.mark_fill）会整块被丢，
@@ -78,12 +96,15 @@
           el: { inputs: [topic.box], labels: [], contexts: [topic.title, topic.body].filter(Boolean) } }];
       }
       return [...doc.querySelectorAll('.questionLi')].map((q, i) => {
-        const id = (q.id || '').replace(/^question/, '');
+        const id = qidOf(q);
         const code = q.querySelector('input[name="answertype' + id + '"]')?.value;
-        const type = TYPE_MAP[q.getAttribute('typename')] || { 0: 'choice', 1: 'multi', 2: 'blank', 3: 'judge', 4: 'subjective' }[code];
+        const type = TYPE_MAP[q.getAttribute('typename')] || { 0: 'choice', 1: 'multi', 2: 'blank', 3: 'judge', 4: 'subjective' }[code]
+          || examType(q);
         if (!type) return null;
-        const stem = textOf(q.querySelector('.mark_name, .Zy_TItle') || q).slice(0, 2000);
-        const stateInput = q.querySelector('input[name="answer' + id + '"]');
+        const title = q.querySelector('.mark_name, .Zy_TItle');
+        const stem = textOf(title?.querySelector(':scope > .qnoRow + div') || title || q).slice(0, 2000);
+        const stateInput = q.querySelector('input[name="answer' + id + '"]') ||
+          q.querySelector('input[name="answers' + id + '"]');
         if (type === 'subjective' || type === 'blank') {
           const tas = [...q.querySelectorAll('textarea')];
           const iframe = q.querySelector('iframe');
@@ -115,7 +136,10 @@
             const d = (letterEl ? letterEl.getAttribute('data') : '') || '';
             key = /^true$/i.test(d) || row.querySelector('b.ri') ? 'T' : /^false$/i.test(d) || row.querySelector('b.wr') ? 'F' : key;
           }
-          return { key, text: textOf(row.querySelector('.answer_p') || row), input: null, clickEl: row };
+          /* clickEl 保持外层 .answerBg：状态判读靠它的 aria-checked / check_answer；
+             真正要点的位置另给 keyEl —— 考试页的点击绑定挂在字母 span 上（saveSingleSelect / saveMultiSelect），
+             点外层不触发，点字母会冒泡，作业页也照样有效 */
+          return { key, text: textOf(row.querySelector('.answer_p') || row), input: null, clickEl: row, keyEl: letterEl };
         });
         return {
           meta: { index: i, type, stem, options: labels.map((l) => ({ key: l.key, text: l.text })) },

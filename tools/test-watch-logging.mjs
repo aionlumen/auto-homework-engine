@@ -10,7 +10,7 @@ let receive;
 const logs = [], writes = [], issues = [], messages = [];
 const context = vm.createContext({
   autoRun: true, autoDocument: null, answerEpoch: 1, stopRequested: false, detecting: false, queueInfo: null,
-  answerIndexes: [], rewriteConfirm: true, rewritePending: new Map(),
+  answerIndexes: [], fillMissingOnly: false, rewriteConfirm: true, rewritePending: new Map(),
   log: text => logs.push(text), reportIssue: (...args) => issues.push(args),
   setRow() {}, setBusy() {}, setSummary() {}, setWatchLine() {}, refreshQueueInfo() {},
   requireCurrentPage: () => true, answersMatch: () => false,

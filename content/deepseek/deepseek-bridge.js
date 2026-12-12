@@ -17,7 +17,8 @@
     return r.width > 0 && r.height > 0 && style.visibility !== 'hidden' && style.display !== 'none' && style.opacity !== '0';
   };
   const squash = (s) => (s || '').replace(/\s+/g, '');
-  const messageNodes = () => [...document.querySelectorAll('.ds-message')].filter(vis);
+  // 后台窗口里的消息可能暂时没有布局，仍可用本次请求编号核对发送回执。
+  const messageNodes = () => [...document.querySelectorAll('.ds-message')];
   const isAssistant = (el) => !!el.querySelector('.ds-assistant-message-main-content');
   const sentText = (el) => {
     const copy = el.cloneNode(true);

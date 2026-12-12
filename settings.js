@@ -51,6 +51,7 @@ import './options/options.js';
     const target = Object.hasOwn(SEC_ALIAS, id) ? SEC_ALIAS[id] : id;
     const key = Object.hasOwn(secs, target) ? target : 'api';
     const selected = navBtns.find((b) => b.dataset.sec === key);
+    if (selected.getAttribute('aria-current') !== 'true') $('#main').scrollTop = 0;
     navBtns.forEach((b) => b.setAttribute('aria-current', String(b === selected)));
     Object.values(secs).forEach((el) => (el.hidden = el !== secs[key]));
     if (selected.dataset.engine) {
@@ -80,32 +81,34 @@ import './options/options.js';
   const memClearBtn = $('#memClear');
   const memGoBtn = $('#memGo');
   const memCancelBtn = $('#memCancel');
-  let memCount = 0;
-  const showCount = () => {
-    memCountEl.textContent = memCount > 0 ? `当前已记住 ${memCount} 条答题记忆` : '当前没有答题记忆';
+  const memNever = $('#memNever');
+  const showCount = count => {
+    memCountEl.textContent = count > 0 ? `当前已记住 ${count} 条答题记忆` : '当前没有答题记忆';
   };
-  const clearMemory = async (ack) => {
+  const readCount = async () => {
+    const result = await send('CACHE_CLEAR', { dryRun: true });
+    if (result?.ok) showCount(result.count);
+    else memCountEl.textContent = '记忆条数读取失败，请重试';
+    return result?.ok ? result.count : 0;
+  };
+  const clearMemory = async () => {
     memClearBtn.disabled = true;
     const res = await send('CACHE_CLEAR', {});
     memClearBtn.disabled = false;
     if (res?.ok) {
-      memCount = 0;
-      showCount();
+      showCount(0);
       out(memMsg, `已清除 ${res.count} 条答题记忆，下次点「开始」所有题目会重新问 AI`, 'ok');
-      if (ack) await send('SET_CONFIG', { clearAck: true });
     } else out(memMsg, '清除失败：' + (res?.error || '未知错误') + '，请刷新页面后重试', 'err');
   };
   memClearBtn.addEventListener('click', async () => {
     memConfirm.hidden = true;
-    const cfg = (await send('GET_CONFIG'))?.config || {};
-    if (cfg.clearAck || $('#memNever').checked) return clearMemory(true); // 已确认过：直接清除
+    out(memMsg, '');
+    if (memNever.checked) return clearMemory();
     memClearBtn.disabled = true;
-    const dry = await send('CACHE_CLEAR', { dryRun: true });
+    const count = await readCount();
     memClearBtn.disabled = false;
-    memCount = dry?.count ?? 0;
-    showCount();
-    $('#memConfirmBody').textContent =
-      memCount > 0 ? `将清除当前记住的 ${memCount} 条 AI 答案，之后所有题目重新问 AI。` : '当前没有已记住的答案，无需清除。';
+    if (!count) return;
+    $('#memConfirmBody').textContent = `将清除当前记住的 ${count} 条 AI 答案，之后所有题目重新问 AI。`;
     memConfirm.hidden = false;
     memCancelBtn.focus();
   });
@@ -115,19 +118,21 @@ import './options/options.js';
   });
   memGoBtn.addEventListener('click', () => {
     memConfirm.hidden = true;
-    clearMemory(false);
+    clearMemory();
   });
-  $('#memNever').addEventListener('change', async (e) => {
-    if (!e.target.checked) await send('SET_CONFIG', { clearAck: false }); // 取消勾选=恢复确认框
+  memNever.addEventListener('change', async () => {
+    memConfirm.hidden = true;
+    memNever.disabled = memClearBtn.disabled = true;
+    const result = await send('SET_CONFIG', { clearAck: memNever.checked });
+    if (!result?.ok) memNever.checked = !memNever.checked;
+    out(memMsg, result?.ok ? '清除确认设置已保存' : '保存失败，请重试', result?.ok ? 'ok' : 'err');
+    memNever.disabled = memClearBtn.disabled = false;
   });
   (async () => {
-    const cfg = (await send('GET_CONFIG'))?.config || {};
-    $('#memNever').checked = !!cfg.clearAck;
-    const dry = await send('CACHE_CLEAR', { dryRun: true });
-    if (dry?.ok) {
-      memCount = dry.count;
-      showCount();
-    } else memCountEl.textContent = '记忆条数读取失败';
+    memNever.disabled = memClearBtn.disabled = true;
+    const [result] = await Promise.all([send('GET_CONFIG'), readCount()]);
+    memNever.checked = result?.config?.clearAck === true;
+    memNever.disabled = memClearBtn.disabled = false;
   })();
 
   /* 刷课：每门课从第一节起连续处理几节。

@@ -48,7 +48,7 @@ for(const busy of [true,false]){
 assert.equal((panel.match(/wholePage:\s*true/g)||[]).length,1,'只有开始按钮能传 wholePage');
 assert.match(panel,/els\.start\.addEventListener\('click', \(\) => \{[\s\S]{0,200}?startAnswering\(\{ wholePage: true \}\)/,'开始按钮仍走答题流程');
 assert.match(panel,/openTaskFollow\(\)/,'任务跟进模式有自己的入口');
-assert.match(panel,/if \(cfg\.engine === 'bridge' && opts\?\.wholePage\) \{/,'收起分支必须要求 wholePage');
+assert.match(panel,/if \(cfg\.engine === 'bridge' && opts\?\.wholePage && !els\.stop\.disabled\) \{/,'只收起仍在运行的整页答题面板');
 assert.equal(/if \(cfg\.engine === 'bridge'\) \{/.test(panel),false,'不许留只判引擎的收起分支');
 assert.equal(/fromIndex: i,[\s\S]{0,80}?wholePage/.test(panel),false,'单题/右键重问不能带 wholePage');
 console.log('PASS 面板收起只由「开始」按钮触发，单题与右键重问不动面板');
@@ -85,6 +85,10 @@ console.log('PASS 面板收起只由「开始」按钮触发，单题与右键�
     assert.equal(result.status, 0, name + ': ' + result.stderr);
   }
   assert.ok(!JSON.parse(files.get('manifest.json')).permissions.includes('nativeMessaging'));
+  const worker = files.get('background/service-worker.js');
+  const cache = worker.slice(worker.indexOf('const imageDataOf ='), worker.indexOf('async function cached('));
+  const { cacheKeyOf } = vm.runInNewContext(cache + '\n({ cacheKeyOf })', { hashKey: JSON.parse });
+  assert.equal(cacheKeyOf({ _images: [{ data: 'fixture' }] }).images[0], 'fixture', '商店版能计算带图题目的缓存键');
   console.log('PASS 商店源码转换边界和转换后的语法（内存验证，不生成发布包）');
 }
 {

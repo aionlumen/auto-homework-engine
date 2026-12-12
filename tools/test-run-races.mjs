@@ -16,7 +16,7 @@ function fixture(){
   askEngine:async()=>{asks++;return{answer:'A',verified:true};},AUTH_RE:/401/,RISKY_RE:/captcha/,notify(){},pauseRun(){throw Error('unexpected pause');},
   sendTab:(tabId,message)=>{messages.push({tabId,...message});return Promise.resolve();},detectingTabs:new Map()});
  context.startBatchQueue=items=>({get:id=>{const item=items.find(entry=>entry.id===id);return item?Promise.resolve().then(()=>context.askEngine({engine:'api'},item.question)).catch(error=>({error})):undefined;},stop(){}});
- vm.runInContext(code+'\nfunction stop(tabId){const sendResponse=value=>value;'+stopCode+'\n}',context);
+ vm.runInContext(code+'\nfunction stop(tabId, frameId){const sender={frameId};const sendResponse=value=>value;'+stopCode+'\n}',context);
  return{context,messages,cache,asks:()=>asks};
 }
 {
@@ -97,4 +97,29 @@ function fixture(){
  assert.equal(f.messages.find(m=>m.type==='HW_ANSWER').payload.forceAsk,true,'单题重问必须传确认标记');
  f.context.stop(7);
  console.log('PASS 单题重问经 HW_START 路由仍触发覆盖确认');
+}
+{
+ const {context,messages}=fixture();
+ await context.startRun([{type:'choice'}],7,'old',false,'first',2);
+ await flush();
+ context.stop(7,3);
+ assert.equal(context.run.cancelled,false,'其他框架不能停止当前队列');
+ await context.startRun([{_decision:'skip'}],8,'new',false,'next',0);
+ const stopped=messages.filter(message=>message.type==='HW_STOPPED');
+ assert.equal(stopped.length,1);
+ assert.equal(stopped[0].tabId,7);
+ assert.equal(stopped[0].payload.requestId,'first');
+ console.log('PASS 切换答题页后只解锁原来的面板');
+}
+{
+ const {context,messages}=fixture(),write=deferred();
+ context.getConfig=async()=>({engine:'bridge'});
+ context.openBridgeView=async()=>{};
+ context.cached=async()=>null;
+ context.askEngine=async()=>{throw Object.assign(Error('空答'),{code:'HW_ANSWER_UNAVAILABLE'});};
+ context.recordIssue=()=>write.promise;
+ await context.startRun([{type:'judge'}],7,'page');
+ await flush();context.stop(7);write.resolve();await flush();
+ assert.ok(!messages.some(message=>message.type==='HW_ANSWER'),'停止后不能在异常记录写完时回填');
+ console.log('PASS 写入异常记录时停止不会继续填写');
 }

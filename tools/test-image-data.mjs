@@ -11,6 +11,7 @@ const okFetch = (bytes = png) => async () => new Response(bytes, { headers: { 'c
   assert.equal(await readQuestionImage('https://p.ananas.chaoxing.com/a.png', fetcher), 'data:image/png;base64,iVBORw0KGgo=');
   assert.equal(seen.opts.credentials, 'omit');
   assert.equal(seen.opts.redirect, 'follow', '题图会 301 跳到 star4，必须允许跟随跳转');
+  assert.ok(seen.opts.signal instanceof AbortSignal, '题图的请求和响应体必须受超时限制');
 }
 /* 2. p.cldisk.com 是另一家图床（「期望与方差」第 1 题就在这里），也要能读。 */
 assert.equal(await readQuestionImage('https://p.cldisk.com/star3/origin/x.png', okFetch()), 'data:image/png;base64,iVBORw0KGgo=');

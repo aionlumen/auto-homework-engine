@@ -4,6 +4,7 @@
   const HW = (window.HW = window.HW || {});
   const ROOT_SEL = '.questionLi,.TiMu,.mark_item,.q-item,.question-item,.question,.exam-question,.topic-item,fieldset';
   const IMAGE_SEL = 'img,canvas,svg';
+  const isQuestionImage = img => !img.closest?.('.asFlagBtn');
   function questionRoot(q) {
     const el = q.el || {};
     const target = el.stateInput || el.labels?.[0]?.clickEl || el.labels?.[0]?.input || el.fields?.[0] || el.inputs?.[0] || el.iframe || el.iframes?.[0];
@@ -23,7 +24,7 @@
     }
     /* 公式图（ans-latex-moudle）也要发：豆包/API 看到渲染后的公式比纯 LaTeX 文字更稳。
        原图直读失败时会走截图，需要用户点工具栏图标授权当前页面。 */
-    return [...images];
+    return [...images].filter(isQuestionImage);
   }
 
   /* 题图分组：给每张图标清「这是题干的」还是「这是选项 A 的」。
@@ -38,7 +39,7 @@
     const push = (label, node) => {
       if (!node) return;
       const imgs = node.matches?.(IMAGE_SEL) ? [node] : [...(node.querySelectorAll?.(IMAGE_SEL) || [])];
-      for (const img of imgs) { if (seen.has(img)) continue; seen.add(img); groups.push({ label, img }); }
+      for (const img of imgs) { if (!isQuestionImage(img) || seen.has(img)) continue; seen.add(img); groups.push({ label, img }); }
     };
     /* 共享材料图（题块外）先收，再题干、再选项。 */
     for (const area of q.el?.contexts || []) push('材料', area);
@@ -116,32 +117,32 @@
       && HW.AIDetection?.imageText?.(img)));
     if (!unreadable.length) return [];
     /* 先读原图（最清楚）；读不到的再逐张截图，仍不行才整题截一张兜底。 */
-    const rows = [];
+    const rows = new Array(unreadable.length);
     const failed = [];
-    for (const { label, img } of unreadable) {
+    for (const [index, { label, img }] of unreadable.entries()) {
       const src = img.currentSrc || img.src || img.getAttribute('src');
       try {
         if (!src) throw new Error('题图没有可读取的原图');
         const value = /^data:image\/(?:png|jpeg|webp|gif);base64,/i.test(src) ? src : await load(src);
         if (!/^data:image\/(?:png|jpeg|webp|gif);base64,/i.test(value || '')) throw new Error('题目图片读取失败');
-        rows.push({ label, data: value });
+        rows[index] = { label, data: value };
       } catch (error) {
-        failed.push({ label, img, error });
+        if (!capture) throw error;
+        failed.push(index);
       }
     }
-    if (!failed.length) return rows;
-    if (!capture) throw failed[0].error;
-    for (const { label, img } of failed) {
-      try { rows.push({ label, data: await screenshot(img, capture) }); }
-      catch { /* 单张截不到，下面整题兜底 */ }
+    try {
+      for (const index of failed) {
+        const { label, img } = unreadable[index];
+        rows[index] = { label, data: await screenshot(img, capture) };
+      }
+      return rows;
+    } catch (error) {
+      const root = questionRoot(q);
+      if (!root || !unreadable.every(({ img }) => root.contains(img))) throw error;
     }
-    if (rows.length) return rows;
-    const root = questionRoot(q);
-    if (root && unreadable.every(({ img }) => root.contains(img))) {
-      try { return [{ label: '整题', data: await screenshot(root, capture) }]; }
-      catch (error) { throw new Error('题目图片无法完整截图：' + String(error.message || error) + '（请最大化作业窗口后重试）'); }
-    }
-    throw failed[0].error;
+    try { return [{ label: '整题', data: await screenshot(questionRoot(q), capture) }]; }
+    catch (error) { throw new Error('题目图片无法完整截图：' + String(error.message || error) + '（请最大化作业窗口后重试）'); }
   }
   /* 兼容旧调用：只要图片数据、不要分组信息。 */
   async function collect(q, load, capture) {

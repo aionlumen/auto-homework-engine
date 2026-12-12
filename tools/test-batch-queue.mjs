@@ -20,6 +20,21 @@ while (pending.length) { pending.shift()(); await new Promise(r => setImmediate(
 for (const item of items) assert.equal((await queue.get(item.id)).answer, 'A');
 assert.equal(max, 2, '并发批次数不能超过 2');
 
+{
+  const mixed = items.slice(0, 5).map((item, i) => ({
+    ...item, images: Array.from({ length: [0, 0, 1, 0, 16][i] }, () => 'mock-image'),
+  }));
+  const groups = [];
+  const separated = startBatchQueue(mixed, async batch => {
+    groups.push(batch.map(item => item.id));
+    if (batch[0].images.length) throw new Error('接口拒绝图片');
+    return { answers: new Map(batch.map(item => [item.id, 'A'])) };
+  });
+  assert.deepEqual((await Promise.all(mixed.map(item => separated.get(item.id))))
+    .map(result => result.answer || result.error.message), ['A', 'A', '接口拒绝图片', 'A', '接口拒绝图片']);
+  assert.deepEqual(groups, [['0', '1'], ['2'], ['3'], ['4']]);
+}
+
 /* 单题只问一次，拿到的答案直接采用并标「单次作答」。 */
 const once = startBatchQueue(items.slice(0, 1), async batch => ({ answers: new Map([[batch[0].id, 'A']]), raw: 'test' }));
 const result = await once.get('0');

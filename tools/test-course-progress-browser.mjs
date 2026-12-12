@@ -53,8 +53,10 @@ try{
   assert.equal(await evaluate(`ui.querySelector('.wptrack').getAttribute('aria-valuenow')`),null);
  });
  await check('豆包面板移除单独分屏按钮，保留开始入口且宽窄布局无溢出',async()=>{
-  await evaluate(`ui.querySelector('.modeslot button').click();`);
-  await evaluate(`ui.querySelector('.ddlist [data-id="bridge"]').click();`);await pause(100);
+  /* 免费模式已并入解题模式：先回解题模式，再点标题徽章把引擎切到豆包。 */
+  await evaluate(`ui.querySelector('.modeslot .ddtrig').click();`);
+  await evaluate(`ui.querySelector('.ddlist [data-id="homework"]').click();`);await pause(120);
+  await evaluate(`ui.querySelector('.badge').click();`);await pause(150);
   assert.equal(await evaluate(`!!ui.querySelector('.bridgesplit,.bridgebar')`),false);
   assert.equal(await evaluate(`ui.querySelector('.panel').classList.contains('bridgemode')`),true);
   assert.equal(await evaluate(`ui.querySelector('.start').getBoundingClientRect().height>0`),true);

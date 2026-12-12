@@ -35,7 +35,9 @@
     .panel.watchmode .apitoggle,.panel.watchmode .apisec{display:none}
     header{display:flex;flex-wrap:wrap;align-items:center;gap:6px;cursor:move;user-select:none;touch-action:none;flex:none;min-height:22px}
     header b{font-size:15px;font-weight:700;color:#111827}
-    .badge{font-size:11px;color:#2563EB;background:#E8EFFD;border-radius:4px;padding:2px 7px;font-weight:500}
+    .badge{font-size:11px;color:#2563EB;background:#E8EFFD;border-radius:4px;padding:2px 7px;font-weight:500;border:0;cursor:pointer;font-family:inherit;line-height:1.6}
+    .badge:hover{background:#DBE7FD}
+    .badge:focus-visible{outline:2px solid #2563EB;outline-offset:2px}
     .spacer{flex:1}
     .tbtn{border:0;background:none;cursor:pointer;font-size:12px;color:#6B7280;padding:0 2px;flex:none}
     .tbtn:hover{color:#111827}
@@ -114,6 +116,17 @@
     .taskmiss:empty{display:none}
     .panel.taskmode .homework-only:not(.list){display:none}
     .panel.taskmode .apitoggle,.panel.taskmode .apisec{display:none}
+    .panel.inboxmode .homework-only{display:none}
+    .panel.inboxmode .apitoggle,.panel.inboxmode .apisec{display:none}
+    .panel.inboxmode .expandbtn{display:none}
+    .panel.inboxmode .inboxview{flex:none}
+    .inboxview .inboxbtn{flex:none;width:100%;height:36px;min-height:36px;max-height:36px}
+    .inboxview .inboxline{border-top-color:transparent;white-space:pre-line}
+    .inboxview .inboxmeta:empty{display:none}
+    .inboxview .inboxlist{max-height:169px}
+    .inboxlist .crow .istat{flex:none;font-size:10.5px;color:#2563EB}
+    .inboxlist .crow.done{opacity:.55}
+    .inboxlist .crow.done .istat{color:#9AA1A9}
     .taskview .watchintro{border-bottom-color:#E3E9F3}
     .taskview .taskline{border-top-color:transparent}
     .taskopts{gap:10px;flex-wrap:wrap}
@@ -239,7 +252,8 @@
       const buf = await crypto.subtle.digest('SHA-256', enc);
       const key = 'c:' + [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('').slice(0, 24);
       const o = await chrome.storage.local.get(key);
-      return o[key]?.verified === true ? o[key].answer : null;
+      const entry = o[key];
+      return entry?.verified === true && !/采用初答|先刷完|复核不一致|复核失败/.test(entry.note || '') ? entry.answer : null;
     } catch {
       return null;
     }
@@ -266,7 +280,7 @@
       <button type="button" class="fab" aria-label="打开或收起作业助手面板" data-tip="点击收起/展开面板，按住可拖动位置"><svg class="boltsvg" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/></svg></button>
       <div class="tip hidden" role="tooltip"></div>
       <section class="panel hidden">
-        <header><b>作业助手</b><span class="badge"></span><span class="spacer"></span>
+        <header><b>作业助手</b><button type="button" class="badge" data-tip="单击切换豆包免费 / API Key 答题"></button><span class="spacer"></span>
           <button class="tbtn expandbtn" data-tip="选一道题单独解析，不填写页面">解析</button>
           <button class="tbtn settingsbtn" data-tip="打开应用设置、刷课、记忆、诊断和检测更新">设置</button>
           <button class="tbtn btn-collapse" data-tip="收起面板">收起</button>
@@ -355,6 +369,16 @@
           <div class="watchline taskline" role="status" aria-live="polite">准备就绪</div>
           <button class="act taskbtn" data-tip="按设置的间隔自动刷新任务列表，有新任务继续处理">开始跟进</button>
         </div>
+        <div class="watchview inboxview hidden">
+          <div class="watchintro">
+            <div class="watchtitle"><h2 class="watchheading inboxheading">收件箱作业</h2><button type="button" class="lbtn plain inboxrefresh">刷新作业</button></div>
+            <p class="watchcontext inboxcontext">勾选作业开始处理，逐个打开作答页自动答题并提交。</p>
+            <div class="watchmeta inboxmeta"></div>
+          </div>
+          <div class="courselist inboxlist"></div>
+          <div class="watchline inboxline" role="status" aria-live="polite">准备就绪</div>
+          <button class="act inboxbtn" data-tip="逐个打开勾选的作业并自动答题">开始处理</button>
+        </div>
         <div class="summary homework-only" role="status" aria-live="polite"><span class="smsg">正在读取页面题目…</span><span class="shint hidden">列表可滚动</span></div>
         <div class="list homework-only"></div>
         <div class="logwrap"><div class="loghd">日志</div><div class="taskmiss"></div><div class="log"></div></div>
@@ -368,6 +392,12 @@
   }
 
   function wire(root) {
+    const examPage = /^\/exam-ans\/(?:mooc2\/)?exam\//i.test(location.pathname);
+    const currentExamQuestion = () => {
+      if (!examPage) return null;
+      const questions = document.querySelectorAll('.questionLi');
+      return questions.length === 1 && questions[0].classList.contains('singleQuesId') ? questions[0] : null;
+    };
     const $ = (s) => root.querySelector(s);
     const els = {
       fab: $('.fab'), panel: $('.panel'), badge: $('.badge'), header: $('header'), settingsbtn: $('.settingsbtn'), collapse: $('.btn-collapse'), expandbtn: $('.expandbtn'),
@@ -380,6 +410,8 @@
       detect: $('.detect'), start: $('.start'), stop: $('.stop'),
       watch: $('.watchbtn'), watchline: $('.watchline'), courselist: $('.courselist'), courserefresh: $('.courserefresh'),
       taskview: $('.taskview'), taskline: $('.taskline'), taskmiss: $('.taskmiss'), taskbtn: $('.taskbtn'), taskrefresh: $('.taskrefresh'),
+      inboxview: $('.inboxview'), inboxline: $('.inboxline'), inboxbtn: $('.inboxbtn'), inboxrefresh: $('.inboxrefresh'), inboxlist: $('.inboxlist'),
+      inboxheading: $('.inboxheading'), inboxcontext: $('.inboxcontext'), inboxmeta: $('.inboxmeta'),
       taskgrabmode: $('.taskgrabslot'), taskend: $('.taskend'), tasksave: $('.tasksave'),
       watchqueue: $('.watchqueue'), wqnow: $('.wqnow'), wqrest: $('.wqrest'), wqtime: $('.wqtime'),
       moderow: $('.moderow'), watchview: $('.watchview'), watchheading: $('.watchheading'), watchcontext: $('.watchcontext'), watchmeta: $('.watchmeta'), watchempty: $('.watchempty'),
@@ -389,13 +421,15 @@
       updline: $('.updline'),
     };
     let engine = 'api';
+    let solveEngine = 'api'; // 解题模式记住上次用的引擎（豆包免费 / API），刷课、任务跟进不覆盖它
     let bridgeProvider = 'doubao';
     els.mode = HW.Dropdown.create({
       into: $('.modeslot'),
-      items: [{ id: 'homework', label: '解题（API）' }, { id: 'watch', label: '刷课（API）' }, { id: 'task', label: '任务跟进' }, { id: 'bridge', label: '免费模式' }],
+      items: [{ id: 'homework', label: '解题模式' }, { id: 'watch', label: '刷课（API）' }, { id: 'task', label: '任务跟进' }, { id: 'inbox', label: '收件箱', hidden: true }],
       value: 'homework',
       onChange: async (panelMode) => {
-        const nextEngine = panelMode === 'bridge' ? 'bridge' : 'api';
+        /* 解题模式下引擎由标题徽章切换（豆包免费 / API Key），切到刷课、任务跟进、收件箱时必须用 API。 */
+        const nextEngine = panelMode === 'homework' ? solveEngine : 'api';
         const r = await send('SET_CONFIG', { engine: nextEngine, panelMode });
         if (r?.ok) syncConfig(r.config || { engine: nextEngine, panelMode });
         if (!r?.ok) log('模式保存失败：' + (r?.error || '请重试'));
@@ -405,6 +439,7 @@
       const isApi = engine === 'api';
       const watch = isApi && els.mode.value === 'watch';
       const task = isApi && els.mode.value === 'task';
+      const inbox = isApi && els.mode.value === 'inbox';
       els.moderow.classList.remove('hidden');
       els.panel.classList.toggle('watchmode', watch);
       els.watchview.classList.toggle('hidden', !watch);
@@ -416,7 +451,12 @@
       els.panel.classList.toggle('taskmode', task);
       els.taskview.classList.toggle('hidden', !task);
       if (task) refreshTaskUI();
-      els.start.textContent = task ? '打开任务页' : '开始';
+      if (inbox) setExpanded(false);
+      els.panel.classList.toggle('inboxmode', inbox);
+      els.inboxview.classList.toggle('hidden', !inbox);
+      if (inbox) refreshInboxUI();
+      if (inbox) setTimeout(refreshInboxUI, 1500); // 收件箱列表是异步渲染的
+      els.start.textContent = task ? '打开任务页' : currentExamQuestion() ? '开始本题' : '开始';
       updateWatchContext();
     }
 
@@ -586,6 +626,160 @@
         queue: prev.queue || [], permanent: kept, round: prev.round || 0,
         report: prev.report || null, onlyId: null, fromId: null,
       });
+    });
+
+    /* 收件箱：状态存 storage，页面侧由 content/course/inbox-follow.js 执行 */
+    const INBOX_KEY = 'hwInboxState';
+    const INBOX_STATUS = { done: '已完成', filled: '已填未交', skip: '跳过', fail: '失败' };
+    /* 收件箱列表可能是独立页面，也可能嵌在个人空间的 iframe#frame_content 里 */
+    let inboxItems = [];
+    let inboxListUrl = '';
+    let inboxSig = '';
+    const inboxNorm = (s) => String(s || '').replace(/\s+/g, ' ').trim();
+    function scanInbox() {
+      const frame = document.getElementById('frame_content');
+      let doc = document;
+      let url = location.href;
+      try {
+        if (frame?.contentDocument?.querySelector('li.dataBody_item')) { doc = frame.contentDocument; url = frame.src || location.href; }
+      } catch { /* 跨域读不到就按当前页处理 */ }
+      const items = [...doc.querySelectorAll('li.dataBody_item')].map((li) => {
+        const title = inboxNorm(li.querySelector('.notice_title')?.textContent);
+        const href = li.querySelector('.openNotice')?.getAttribute('data-url');
+        if (!href || !/^作业[:：]/.test(title)) return null;
+        return {
+          id: li.getAttribute('data-id'),
+          title: title.slice(0, 80),
+          time: inboxNorm(li.querySelector('.notice_time')?.textContent),
+          url: new URL(href, url).href,
+          checked: false,
+        };
+      }).filter(Boolean);
+      return { items, url, onList: /\/pc\/notice\/(?:myNotice|folderNotice)/.test(new URL(url, location.href).pathname) };
+    }
+    /* 勾选只改数据：重建 DOM 会把用户正在点的复选框换掉 */
+    function syncInboxAll() {
+      const open = inboxItems.filter((t) => !t.done);
+      const all = els.inboxlist.querySelector('.crow.all');
+      if (!all) return;
+      const box = all.querySelector('input');
+      box.checked = open.length > 0 && open.every((t) => t.checked);
+      box.indeterminate = open.some((t) => t.checked) && !box.checked;
+      all.querySelector('.cname').textContent = `全选未完成（${open.length} 条）`;
+      all.classList.toggle('hidden', !open.length);
+      const picked = inboxItems.filter((t) => t.checked).length;
+      if (!inboxItems.running) els.inboxbtn.textContent = picked ? `开始处理 ${picked} 条` : '开始处理';
+    }
+    function renderInboxList(permanent, force) {
+      inboxItems.forEach((t) => {
+        t.done = !!permanent?.[t.id];
+        if (t.done) t.checked = false;
+      });
+      const sig = inboxItems.map((t) => t.id + (t.done ? '1' : '0')).join(',');
+      if (!force && sig === inboxSig) { syncInboxAll(); return; }
+      inboxSig = sig;
+      const frag = document.createDocumentFragment();
+      const all = document.createElement('label');
+      all.className = 'crow all';
+      const allBox = document.createElement('input');
+      allBox.type = 'checkbox';
+      allBox.addEventListener('change', () => {
+        inboxItems.filter((t) => !t.done).forEach((t) => { t.checked = allBox.checked; });
+        renderInboxList(permanent, true);
+      });
+      const allName = document.createElement('span');
+      allName.className = 'cname';
+      all.append(allBox, allName);
+      frag.append(all);
+      const completed = document.createElement('details');
+      completed.className = 'ccompleted hidden';
+      completed.append(document.createElement('summary'));
+      const row = (t, into) => {
+        const r = document.createElement('label');
+        r.className = 'crow' + (t.done ? ' done' : '');
+        const box = document.createElement('input');
+        box.type = 'checkbox';
+        box.checked = t.checked;
+        /* 轮询会替换 inboxItems 数组，DOM 复用时闭包里的 t 已失效：按 id 写回当前数组 */
+        box.addEventListener('change', () => {
+          const cur = inboxItems.find((x) => x.id === t.id);
+          if (cur) cur.checked = box.checked;
+          syncInboxAll();
+        });
+        const name = document.createElement('span');
+        name.className = 'cname';
+        name.textContent = t.title;
+        name.dataset.tip = t.title;
+        const stat = document.createElement('span');
+        stat.className = 'istat';
+        const rec = permanent?.[t.id];
+        stat.textContent = rec ? INBOX_STATUS[rec.status] || rec.status : '';
+        r.append(box, name, stat);
+        into.append(r);
+      };
+      inboxItems.filter((t) => !t.done).forEach((t) => row(t, frag));
+      const doneCount = inboxItems.filter((t) => t.done).length;
+      completed.querySelector('summary').textContent = `已处理（${doneCount} 条）`;
+      completed.classList.toggle('hidden', !doneCount);
+      inboxItems.filter((t) => t.done).forEach((t) => row(t, completed));
+      frag.append(completed);
+      els.inboxlist.replaceChildren(frag);
+      syncInboxAll();
+    }
+    async function refreshInboxUI() {
+      if (!els.inboxline) return;
+      const st = (await chrome.storage.local.get(INBOX_KEY))[INBOX_KEY];
+      const scan = scanInbox();
+      inboxListUrl = scan.url;
+      const checked = new Map(inboxItems.map((t) => [t.id, t.checked]));
+      inboxItems = scan.items.map((t) => ({ ...t, checked: checked.get(t.id) || false }));
+      inboxItems.running = !!st?.active;
+      /* 未运行时旧记录不算数：新一轮「开始处理」会重置，否则上一轮失败过的作业再也勾不上 */
+      renderInboxList(st?.active ? st.permanent : {});
+      const handled = Object.keys(st?.permanent || {}).length;
+      els.inboxheading.textContent = inboxItems.length ? '选择作业' : '收件箱作业';
+      els.inboxcontext.textContent = inboxItems.length
+        ? '勾选作业开始处理，逐个打开作答页自动答题并提交。'
+        : '暂未读取到作业通知。可刷新列表，或打开收件箱后再试。';
+      els.inboxmeta.textContent = inboxItems.length ? `共 ${inboxItems.length} 条作业` : '';
+      /* 没有作业时清单只剩一个空框，整块收起来 */
+      els.inboxlist.classList.toggle('hidden', !inboxItems.length);
+      const last = st?.lastResult
+        ? `最近：${st.lastResult.title.slice(0, 26)} · ${INBOX_STATUS[st.lastResult.status] || st.lastResult.status}${st.lastResult.reason ? '（' + st.lastResult.reason.slice(0, 60) + '）' : ''}`
+        : '';
+      if (!st?.active) {
+        els.inboxline.textContent = last || '准备就绪';
+        syncInboxAll();
+        return;
+      }
+      els.inboxline.textContent = [`处理中 · ${st.currentTitle || '正在打开作业'}（已处理 ${handled}/${st.queue?.length || inboxItems.length}）`, last].filter(Boolean).join('\n');
+      els.inboxbtn.textContent = '停止';
+    }
+    chrome.storage.onChanged?.addListener((ch, area) => { if (area === 'local' && ch[INBOX_KEY] && els.mode.value === 'inbox') refreshInboxUI(); });
+    els.inboxrefresh?.addEventListener('click', refreshInboxUI);
+    els.inboxbtn?.addEventListener('click', async () => {
+      const st = (await chrome.storage.local.get(INBOX_KEY))[INBOX_KEY];
+      if (st?.active) {
+        await chrome.storage.local.set({ [INBOX_KEY]: { ...st, active: false } });
+        refreshInboxUI();
+        return;
+      }
+      const scan = scanInbox();
+      if (!scan.onList) return log('没扫到收件箱列表：请先打开收件箱');
+      const picked = inboxItems.filter((t) => t.checked && !t.done);
+      if (!picked.length) return log('请先勾选要处理的作业');
+      const r = await send('HW_TASK_CONTEXT');
+      if (!r?.ok) return log('启动失败：无法确认当前标签页');
+      await chrome.storage.local.set({
+        [INBOX_KEY]: {
+          active: true, ownerTabId: r.tabId, startedAt: Date.now(), listUrl: scan.url,
+          queue: picked.map((t) => ({ id: t.id, title: t.title, url: t.url })),
+          permanent: {}, currentId: '', currentTitle: '',
+        },
+      });
+      /* 列表在 iframe 里时跳到它的地址，让 inbox-follow.js 在顶层接手 */
+      if (location.href === scan.url) location.reload();
+      else location.href = scan.url;
     });
 
     /* 任务跟进：拆到 mobilelearn 列表页执行，托管逻辑在 content/course/task-follow.js */
@@ -808,6 +1002,7 @@
     };
     let answerEpoch = 0;
     let answerIndexes = [];
+    let fillMissingOnly = false;
     /* 单题重问的待确认答案：新答案与页面已填不同时先只提示，再点一次重问才覆盖。 */
     const rewritePending = new WeakMap();
     let rewriteConfirm = true; // 设置页「重问时先确认」；关掉后重问直接覆盖
@@ -838,6 +1033,8 @@
       while (els.log.children.length > 40) els.log.firstChild.remove();
       els.log.scrollTop = els.log.scrollHeight;
     };
+    /* 面板上直接显示扩展版本：热重载后没刷新页面时，一眼能看出跑的还是旧脚本 */
+    try { log('作业助手 v' + (chrome.runtime.getManifest?.().version || '?')); } catch { /* 忽略 */ }
     function reportIssue(stage, message, details = {}) {
       const active = HW.Watch?.activeChapterId?.();
       const chapter = HW.Watch?.nodes?.().find(n => n.id === active)?.name || active || '';
@@ -914,9 +1111,14 @@
        这里立刻再判一次，避免「开始」白点一下没反应（用户 2026-10-28 报的剩题场景）。 */
     const ensureCurrentPage = () => requireCurrentPage() || requireCurrentPage();
     /* 已提交的作业查看页（/work/view，或答题页上出现「我的答案/正确答案」）：题目是只读的，
-       不能作答也不能补识。以前这里照常列出「可处理 N 题」，用户会以为还能写。 */
-    const isReviewPage = () => /\/work\/view\b/i.test(location.pathname) ||
-      (/\/work\//i.test(location.pathname) && !!document.querySelector('.mark_answer,.Py_answer'));
+       不能作答也不能补识。以前这里照常列出「可处理 N 题」，用户会以为还能写。
+       但「未达及格线请重做」的作答页（dowork）会带出上次答案的「我的答案」回显；只要页面
+       仍有可编辑答题控件或可点选的选项行，就按作答/重做页处理，不能误判为只读查看页。 */
+    const isReviewPage = () => {
+      if (/\/work\/view\b/i.test(location.pathname)) return true;
+      if (!/\/work\//i.test(location.pathname) || !document.querySelector('.mark_answer,.Py_answer')) return false;
+      return !document.querySelector('textarea:not([disabled]):not([readonly]), input[type="text"]:not([disabled]):not([readonly]), [contenteditable="true"], .answerBg');
+    };
     HW.isReviewPage = isReviewPage; // 测试切片里没有这段定义，调用处用可选链
     /* 刷课自己点选项就会改动控件的选中状态，页面签名随之变化，于是页面守卫会
        把自己判成「页面已变化」并把题目清空（真实页面 2026-10-20 就是这样卡住的）。
@@ -1183,6 +1385,7 @@
          不再等用户点一下才发现早停了或者早就在跑（2026-10-23 反馈） */
       if (!els.panel.classList.contains('hidden')) refreshQueueInfo();
       if (!els.panel.classList.contains('hidden') && els.mode.value === 'watch') refreshEmbeddedCourses();
+      if (els.mode.value === 'inbox') refreshInboxUI(); // 收件箱列表在 iframe 里异步加载，收起面板也要跟着扫
     }, 3000);
 
     /* ---------------- 看门狗：循环意外停住时自己接回去 ----------------
@@ -1362,8 +1565,23 @@
       }
       els.courselist.classList.add('hidden');
     }
-    const engineName = () => engine === 'bridge' ? '免费模式·' + (bridgeProvider === 'deepseek' ? 'DeepSeek' : '豆包') : 'API';
-    const refreshBadge = () => (els.badge.textContent = engineName());
+    /* 标题徽章：解题模式下显示当前引擎（单击切换豆包免费 ↔ API Key），其余模式显示「模式·API」。 */
+    const engineName = () => {
+      const mode = els.mode?.value;
+      if (mode === 'watch') return '刷课·API';
+      if (mode === 'task') return '任务·API';
+      if (mode === 'inbox') return '收件箱·API';
+      return engine === 'bridge' ? '解题·' + (bridgeProvider === 'deepseek' ? 'DeepSeek' : '豆包') : '解题·API';
+    };
+    const refreshBadge = () => {
+      const mode = els.mode?.value;
+      els.badge.textContent = engineName();
+      els.badge.dataset.tip = mode === 'homework'
+        ? (engine === 'bridge' ? '当前用豆包免费答题，单击改用 API Key' : '当前用 API Key 答题，单击改用豆包免费')
+        : mode === 'task' ? '当前是任务跟进，单击切到收件箱模式'
+        : mode === 'inbox' ? '当前是收件箱模式，单击切回任务跟进'
+        : '刷课模式下不能切换，请在「模式」下拉切回解题模式';
+    };
 
     /* 可拖动：面板按标题栏拖、悬浮球直接拖（移动 ≥4px 判定为拖动，否则算点击）。
        位置按网站存在 localStorage（刷新/下次打开还在）；双击标题栏复位；自动限制在屏幕内。 */
@@ -1485,6 +1703,33 @@
       els.panel.style.bottom = '';
       log('面板位置已复位（右下角默认）');
     });
+    /* 单击标题徽章：解题模式切引擎（豆包免费 ↔ API Key）；任务跟进与收件箱互切。
+       标题栏是拖动把手，pointerdown 会 preventDefault；这里用 click 并单独 stop，拖动阈值 ≥4px 时不会误触。 */
+    els.badge.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const mode = els.mode.value;
+      if (mode === 'homework') {
+        const nextEngine = engine === 'bridge' ? 'api' : 'bridge';
+        const r = await send('SET_CONFIG', { engine: nextEngine, panelMode: 'homework' });
+        if (r?.ok) {
+          syncConfig(r.config || { engine: nextEngine, panelMode: 'homework' });
+          log(nextEngine === 'bridge' ? '已切换为豆包免费答题' : '已切换为 API Key 答题');
+        } else log('切换失败：' + (r?.error || '请重试'));
+        return;
+      }
+      if (mode === 'task' || mode === 'inbox') {
+        const next = mode === 'task' ? 'inbox' : 'task';
+        const r = await send('SET_CONFIG', { engine: 'api', panelMode: next });
+        if (r?.ok) {
+          syncConfig(r.config || { engine: 'api', panelMode: next });
+          log(next === 'inbox' ? '已切到收件箱模式，可识别并处理当前页面的作业' : '已切回任务跟进');
+        } else log('切换失败：' + (r?.error || '请重试'));
+        return;
+      }
+      log('刷课模式下不能切换，请在「模式」下拉切回解题模式');
+    });
+    /* 徽章双击会顺带触发标题栏的「复位位置」，拦掉。 */
+    els.badge.addEventListener('dblclick', (e) => e.stopPropagation());
 
     els.apiToggle.addEventListener('click', () => {
       try { localStorage.setItem('hwApiOpen', apiSecOpen() ? '0' : '1'); } catch {}
@@ -1565,15 +1810,19 @@
       paintAnalyzeSelection();
     });
     /* 带分组标签收图（题干 / 选项 A / …）：模型要知道每张图属于哪一部分，否则多图题会张冠李戴。 */
-    const collectQuestionImages = q => HW.QuestionImages.loadGrouped(q, async src => {
-      const result = await send('HW_READ_QUESTION_IMAGE', { src });
-      if (!result?.ok) throw new Error(result?.error || '题图读取失败');
-      return result.data;
-    }, async bounds => {
+    const collectQuestionImages = (q, originals = new Map(), allowCapture = true) => HW.QuestionImages.loadGrouped(q, src => {
+      if (!originals.has(src)) {
+        originals.set(src, send('HW_READ_QUESTION_IMAGE', { src }).then(result => {
+          if (!result?.ok) throw new Error(result?.error || '题图读取失败');
+          return result.data;
+        }));
+      }
+      return originals.get(src);
+    }, allowCapture ? async bounds => {
       const result = await send('HW_CAPTURE_QUESTION_IMAGE', bounds);
       if (!result?.ok) throw new Error(result?.error || '题图截图失败');
       return result.data;
-    });
+    } : undefined);
     els.abtn.addEventListener('click', async () => {
       const qs = HW.questions || [];
       const q = qs[analyzeIndex];
@@ -1714,8 +1963,13 @@
     });
     function syncConfig(cfg) {
       engine = cfg.engine || 'api';
+      /* 解题模式统一入口：豆包与 API 都归「解题模式」，只切换引擎，不再是一个单独的模式。 */
+      const pm = cfg.panelMode;
+      /* 豆包只能做解题，配置若残留「豆包+刷课/任务跟进/收件箱」一律落回解题模式。 */
+      const mode = (pm === 'watch' || pm === 'task' || pm === 'inbox') && engine !== 'bridge' ? pm : 'homework';
+      if (mode === 'homework') solveEngine = engine;
       bridgeProvider = cfg.bridge?.provider === 'deepseek' ? 'deepseek' : 'doubao';
-      els.mode.value = engine === 'bridge' ? 'bridge' : cfg.panelMode || 'homework';
+      els.mode.value = mode;
       els.panel.classList.toggle('bridgemode', engine === 'bridge');
       refreshKeyRow(cfg);
       refreshBadge();
@@ -1723,8 +1977,10 @@
     }
     /* 默认只在本地读取；复用绑定校验，无法确认的区域留给手动 AI 检测。 */
     function readPageQuestions() {
-      /* 任务跟进模式下没有「题目」概念，页面读取会把任务列表清空 */
-      if (engine === 'api' && els.mode?.value === 'task') return false;
+      /* 任务跟进模式下没有「题目」概念，页面读取会把任务列表清空；
+         收件箱模式在收件箱页同样没有题块（题目在作答页，由 inbox-follow.js 调 runHomework 时才读）。 */
+      const mode = els.mode?.value;
+      if (engine === 'api' && (mode === 'task' || (mode === 'inbox' && /notice\.chaoxing\.com$/.test(location.host)))) return false;
       if (detecting || !els.stop.disabled) return false;
       const sourceDocument = autoDocument || document;
       nativeDetection = true;
@@ -1877,7 +2133,7 @@
         if (!cfg) throw new Error(configResult?.error || '无法读取引擎配置，请刷新页面后重新检测');
         if (cfg.engine === 'api' && !cfg.api?.apiKey) {
           syncConfig(cfg);
-          throw new Error('请先在「设置 → 应用设置」配置 API Key，或切换免费模式后重新检测');
+          throw new Error('请先在「设置 → 应用设置」配置 API Key，或点标题的「解题·豆包」徽章切到豆包免费后再试');
         }
         await HW.FontDecoder?.prepare(autoDocument || document);
         if (requestId !== detectionRequest) return;
@@ -1907,7 +2163,7 @@
         const nativeRoots = new Set(nativeItems.map(q => q.containerId));
         const additions = (result.questions || []).filter(q => !nativeRoots.has(q.containerId) &&
           ![...(q.inputIds || []), ...(q.options || []).map(o => o.targetId)].some(id => nativeIds.has(id)));
-        const bound = HW.AIDetection.bind(detectionSnapshot, [...nativeItems, ...additions]);
+        const bound = HW.AIDetection.bind(detectionSnapshot, nativeItems, additions);
         renderDetected(bound.questions, bound.pending);
         if (bound.pending.length && !autoRun) reportIssue('识题待确认', bound.pending.map(q => q.reason).join('；'), { question: bound.pending.map(q => q.stem).join('；') });
       } catch (e) {
@@ -1940,11 +2196,15 @@
     let lastReadSig = '';
     function renderDetected(qs, pending, source = 'AI 识题') {
       HW.questions = qs;
+      const examQuestion = currentExamQuestion();
+      const examNumber = examQuestion?.querySelector('.mark_name .colorShallow')
+        ?.getAttribute('aria-label')?.match(/^\s*(\d+)[.．、]/)?.[1];
+      const readySummary = `${examQuestion ? '本页' : ''}可处理 ${qs.length} 题`;
       const cnt = {};
       qs.forEach((q) => (cnt[q.meta.type] = (cnt[q.meta.type] || 0) + 1));
       setSummary(
         qs.length || pending.length
-          ? `可处理 ${qs.length} 题` + (pending.length ? `，无法填写 ${pending.length} 题` : '') + '：' + Object.entries(cnt).map(([k, v]) => `${TYPE_NAME[k] || k}${v}`).join('　')
+          ? readySummary + (pending.length ? `，无法填写 ${pending.length} 题` : '') + (qs.length ? '：' + Object.entries(cnt).map(([k, v]) => `${TYPE_NAME[k] || k}${v}`).join('　') : '')
           : '未检测出题目',
         pending.length > 0,
       );
@@ -1961,9 +2221,10 @@
         rerun(i, true);
       };
       rows = qs.map((q, i) => {
+        const number = qs.length === 1 && examNumber ? examNumber : i + 1;
         const r = document.createElement('div');
         r.className = 'item';
-        r.innerHTML = `<span class="no">${i + 1}</span><span class="type"></span><span class="stem"></span><span class="st">待机</span>`;
+        r.innerHTML = `<span class="no">${number}</span><span class="type"></span><span class="stem"></span><span class="st">待机</span>`;
         const type = r.querySelector('.type');
         if (Object.hasOwn(TYPE_NAME, q.meta.type)) type.classList.add('t-' + q.meta.type);
         type.textContent = TYPE_NAME[q.meta.type] || q.meta.type;
@@ -1971,7 +2232,7 @@
         r.dataset.tip = '单击选中本题（展开面板可解析）；右键从本题开始答题';
         r.tabIndex = 0;
         r.setAttribute('role', 'button');
-        r.setAttribute('aria-label', `第 ${i + 1} 题：${q.meta.stem || ''}。单击选中，右键从本题开始`);
+        r.setAttribute('aria-label', `第 ${number} 题：${q.meta.stem || ''}。单击选中，右键从本题开始`);
         r.addEventListener('click', () => {
           /* 展开态＝单题解析：点列表只选中该题并加深背景，不答题、不填页。 */
           if (isExpanded()) { selectAnalyzeRow(i); return; }
@@ -2036,17 +2297,32 @@
       if (!ensureCurrentPage()) return false;
       const from = Number.isInteger(opts?.fromIndex) ? opts.fromIndex : 0;
       if (from < 0 || from >= HW.questions.length) return false;
-      const selected = HW.questions.slice(from, opts?.only ? from + 1 : undefined);
+      const keepFilled = examPage && opts?.wholePage === true && !auto;
+      const candidates = HW.questions.slice(from, opts?.only ? from + 1 : undefined);
+      const indexes = [];
+      const selected = candidates.filter((q, i) => {
+        if (keepFilled && HW.Extractor.isAnswered(q)) {
+          setRow(from + i, 'skipped', '已作答，保留原答案');
+          return false;
+        }
+        indexes.push(from + i);
+        return true;
+      });
+      if (!selected.length) {
+        log('已识别的题目都已作答');
+        return true;
+      }
       const force = opts?.force === true;
       const epoch = ++answerEpoch;
-      answerIndexes = selected.map((_, i) => from + i);
+      answerIndexes = indexes;
+      fillMissingOnly = keepFilled;
       if (!force) selected.forEach(q => rewritePending.delete(q));
       stopRequested = false;
       const isCurrent = () => epoch === answerEpoch && !stopRequested;
       try {
         const cfg = (await send('GET_CONFIG'))?.config || {};
         rewriteConfirm = cfg.rewriteConfirm !== false;
-      ignoreIncomplete = cfg.ignoreIncomplete === true;
+        ignoreIncomplete = cfg.ignoreIncomplete === true;
         if (!isCurrent()) return false;
         if (cfg.engine === 'api' && !cfg.api?.apiKey) {
           els.panel.classList.remove('hidden');
@@ -2075,19 +2351,22 @@
         // 逐题决策（用户算法定稿）：写没写 → 没写直接写 → 写了比对对错 → 不对改写 → 对了跳过。
         // 页面答案只信硬证据；页面状态读不出来时一律视为"没写"（重写由 toggleSafeClick 保证不取消）。
         const questions = [];
-        for (const q of selected) {
-          if (!isCurrent()) return false;
+        const originals = new Map();
+        const prepareQuestion = async q => {
           let images = [], imageError = '';
           try {
-            images = await collectQuestionImages(q);
+            images = await collectQuestionImages(q, originals, !keepFilled);
           } catch (e) { imageError = String(e.message || e); }
-          if (!isCurrent()) return false;
-          const pageAnswer = force ? '' : HW.Extractor.currentAnswer(q); // 硬证据（input.checked / 学习类 / 文本值）
-          const cached = retry || force || imageError ? null : await cachedAnswer(q, images, cfg.engine === 'bridge' ? 'bridge' : (cfg.api?.model || 'auto'));
-          if (!isCurrent()) return false;
+          if (!isCurrent()) return;
+          const correctKnownExamChoice = !!opts?.only && HW.Extractor.isExamChoice?.(q);
+          const pageAnswer = keepFilled || (force && !correctKnownExamChoice) ? '' : HW.Extractor.currentAnswer(q);
+          const cached = pageAnswer && !retry && !imageError && !['subjective', 'discuss'].includes(q.meta.type)
+            ? await cachedAnswer(q, images, cfg.engine === 'bridge' ? 'bridge' : (cfg.api?.model || 'auto')) : null;
+          if (!isCurrent()) return;
           let decision = 'ask'; // 没写（或读不出）→ 问引擎后填写
           let refAnswer = null;
           let skipNote = '';
+          let forceRefresh = false; // 手动作答时对「与缓存一致」的题强制重问，避免旧错答案被判一致而保留
           if (pageAnswer) {
             if (q.meta.type === 'subjective' || q.meta.type === 'discuss') {
               // 主观题：乱码/占位短文本视为没写 → 生成；像样内容按策略 keep=保留跳过 / rewrite=清空重写
@@ -2102,25 +2381,50 @@
                 decision = 'ask'; // 太短：视为没写
               }
             } else if (cached) {
-              if (answersMatch(q.meta.type, pageAnswer, cached)) { decision = 'skip'; skipNote = '页面答案与 AI 回答一致，请核对'; }
-              else {
+              if (correctKnownExamChoice && HW.Filler.verify(q, cached) === false) {
+                decision = 'rewrite';
+                refAnswer = cached;
+              } else if (answersMatch(q.meta.type, pageAnswer, cached)) {
+                /* 页面答案与缓存一致，但缓存可能是旧错答案（AI 上次也答错）；
+                   手动作答时强制重新问、按新答案改写，避免错误答案被判一致而一直保留。
+                   自动刷课(auto)仍按缓存跳过，省调用、保持原行为。 */
+                if (auto) {
+                  decision = 'skip';
+                  skipNote = '页面答案与 AI 回答一致，请核对';
+                } else {
+                  decision = 'ask';
+                  forceRefresh = true;
+                }
+              } else {
                 decision = 'rewrite'; // 写了但不对 → 用参考答案改写
                 refAnswer = cached;
               }
             }
             // 无缓存：问了引擎才知道对错，先按 ask 走
           }
-          questions.push({
+          return {
             ...q.meta,
             _images: images,
             _imageError: imageError,
             _retry: retry,
-            _refresh: force,
+            _refresh: decision !== 'rewrite' && (force || forceRefresh),
             _decision: decision,
             _pageAnswer: pageAnswer,
             _refAnswer: refAnswer,
             _skipNote: skipNote,
-          });
+          };
+        };
+        if (!autoRun) {
+          const preparing = keepFilled
+            ? `已保留 ${candidates.length - selected.length} 道已答题，正在准备 ${selected.length} 道待补题`
+            : `正在准备 ${selected.length} 题，含图片的题需要读取题图`;
+          setSummary(preparing, false);
+          log(preparing);
+        }
+        for (let i = 0; i < selected.length; i += 4) {
+          const prepared = await Promise.all(selected.slice(i, i + 4).map(prepareQuestion));
+          if (!isCurrent()) return false;
+          questions.push(...prepared);
         }
         const skipCount = questions.filter((q) => q._decision === 'skip').length;
         const rewriteCount = questions.filter((q) => q._decision === 'rewrite').length;
@@ -2133,7 +2437,8 @@
         if (!ensureCurrentPage()) return false;
         if (!isCurrent()) return false;
         answerPauseReason = '';
-        const res = await send('HW_START', { questions, auto, requestId: String(epoch) });
+        if (!autoRun) setSummary(`正在处理 ${questions.length} 题`, false);
+        const res = await send('HW_START', { questions, auto, wholePage: opts?.wholePage === true, requestId: String(epoch) });
         if (!isCurrent()) return false;
         if (!res?.ok) {
           log('启动失败：' + (res?.error || '未知错误'));
@@ -2143,7 +2448,7 @@
         /* 豆包桥接会把作业页和豆包分成两栏，面板浮在上面正好压住题干（用户 2026-10-28 要求）。
            只有点顶部「开始」按钮（wholePage）才收起；左键单题、右键从本题往后、Shift+Enter
            都不动面板——收起会让人以为卡住（用户 2026-10-28 明确，右键第 1 题也算）。 */
-        if (cfg.engine === 'bridge' && opts?.wholePage) {
+        if (cfg.engine === 'bridge' && opts?.wholePage && !els.stop.disabled) {
           autoCollapsed = true;
           els.panel.classList.add('hidden');
           log('面板已收起，可点左下角悬浮球展开');
@@ -2164,12 +2469,19 @@
       }
       // 立即本地解锁按钮：后台可能在忙等回答（最长 150 秒）才回"已停止"，
       // 不能依赖它来恢复 UI；迟到的答题消息用 stopRequested 忽略。
+      stopAnswering('已停止答题，未返回的答案会被丢弃');
+      await send('HW_STOP');
+    });
+
+    function stopAnswering(reason) {
+      answerPauseReason = reason;
       stopRequested = true;
       answerEpoch++;
       setBusy(false);
-      await send('HW_STOP');
-      log('已请求停止（后台正在获取的回答会被丢弃）…');
-    });
+      revealAutoCollapsed();
+      setSummary(reason, false);
+      log(reason);
+    }
 
     /* 刷课先读取原生题目，漏检时调用一次 AI 补漏，再填写并继续原生提交。
        无人值守时简答策略按「保留跳过」处理。
@@ -2332,45 +2644,50 @@
             // 最终比对：页面已写的答案与引擎/缓存答案一致 → 无需点击；不一致（或没写）→ 真实填写
             const live = HW.Extractor.currentAnswer(q);
             const guessed = payload.fallback && /猜选/.test(payload.note || '');
-            if (answersMatch(q.meta.type, live, payload.answer)) {
+            const alreadyAnswered = fillMissingOnly && HW.Extractor.isAnswered(q);
+            const matches = answersMatch(q.meta.type, live, payload.answer);
+            const needsExamSync = HW.Extractor.isExamChoice?.(q) && HW.Filler.verify(q, payload.answer) === false;
+            if (alreadyAnswered || (matches && !needsExamSync)) {
               rewritePending.delete(q);
-              setRow(i, 'skipped', '答案：' + payload.answer + (guessed ? '｜' + payload.note : '（与 AI 参考答案一致，保持不动）'), guessed);
+              setRow(i, 'skipped', alreadyAnswered ? '已作答，保留原答案' : '答案：' + payload.answer + (guessed ? '｜' + payload.note : '（与 AI 参考答案一致，保持不动）'), guessed);
               if (guessed) log(`第 ${i + 1} 题保留原选项｜${payload.note}`);
-              else if (!autoRun) log(`第 ${i + 1} 题已写且与 AI 参考答案一致，无需改写${payload.fromCache ? '（缓存命中）' : ''}`);
+              else if (!autoRun) log(alreadyAnswered ? `第 ${i + 1} 题已作答，保留原答案` : `第 ${i + 1} 题已写且与 AI 参考答案一致，无需改写${payload.fromCache ? '（缓存命中）' : ''}`);
               if (!isCurrent()) return;
-              chrome.runtime.sendMessage({ type: 'HW_FILLED', payload: { index: payload.index, fillToken: payload.fillToken, ok: true } });
+              chrome.runtime.sendMessage({ type: 'HW_FILLED', payload: { index: payload.index, fillToken: payload.fillToken, ok: true, skipped: alreadyAnswered } });
               return;
             }
             /* 单题重问不立即覆盖已填答案：换模型重问时，新答案与页面已有答案不同只提示，
                再点一次重问才采用（避免错误的 API 答案覆盖正确的豆包答案，2026-11-09）。 */
             const pendingRewrite = rewritePending.get(q);
-            if (rewriteConfirm && payload.forceAsk && String(live || '').trim() &&
+            if (rewriteConfirm && payload.forceAsk && !matches && String(live || '').trim() &&
                 (pendingRewrite?.answer !== payload.answer || pendingRewrite.live !== live)) {
               rewritePending.set(q, { answer: payload.answer, live });
               setRow(i, 'skipped', `原 ${live} ｜ AI 新答案 ${payload.answer}（未覆盖，再点重问采用）`, false);
               log(`第 ${i + 1} 题 AI 新答案「${payload.answer}」与已填「${live}」不同，未覆盖；再点一次重问将采用 AI 答案`);
               if (!isCurrent()) return;
-              chrome.runtime.sendMessage({ type: 'HW_FILLED', payload: { index: payload.index, fillToken: payload.fillToken, ok: true } });
+              chrome.runtime.sendMessage({ type: 'HW_FILLED', payload: { index: payload.index, fillToken: payload.fillToken, ok: true, skipped: true } });
               return;
             }
             rewritePending.delete(q);
             // 缓存命中只负责"快速拿到答案"，填写永远真实执行：
             // 已选中的选项由 clickOption 的状态保护自动跳过，不会重复点击/取消。
-            await HW.Filler.fill(q, payload.answer);            if (!isCurrent()) return;
+            const written = await HW.Filler.fill(q, payload.answer, { keepFilled: fillMissingOnly });
+            if (!isCurrent()) return;
+            const answer = typeof written === 'string' ? written : payload.answer;
             // 状态载体可能异步更新（超星点击后延迟写状态/标记）：等待式校验（最多约 3 秒）
-            let verified = HW.Filler.verify(q, payload.answer);
+            let verified = HW.Filler.verify(q, answer);
             for (let w = 0; w < 12 && verified === false; w++) {
               await new Promise((r) => setTimeout(r, 250));
               if (!isCurrent()) return;
-              verified = HW.Filler.verify(q, payload.answer);
+              verified = HW.Filler.verify(q, answer);
             }
             if (!isCurrent()) return;
             /* 备注一律进题行提示：复核不一致采用初答时，靠这句话提示用户核对。 */
-            const answerTip = '答案：' + payload.answer + (payload.note ? '｜' + payload.note : '');
+            const answerTip = '答案：' + answer + (payload.note ? '｜' + payload.note : '');
             setRow(i, verified === false ? 'failed' : payload.kind === 'rewrite' ? 'fixed' : 'filled', answerTip, guessed && verified !== false);
             rows[i] && (rows[i].dataset.tip = answerTip);
             const vTip = verified === 'unknown' ? '｜（页面不暴露选中状态，按点击成功处理）'
-              : verified === false ? autoRun ? '｜校验未通过，本题留空' : '｜校验未通过，已暂停' : '';
+              : verified === false ? '｜校验未通过，已标记本题失败' : '';
             if (!autoRun || verified === false || payload.fallback) log(`第 ${i + 1} 题已填写${payload.fromCache ? '（缓存命中）' : ''}${payload.note ? '｜' + payload.note : ''}${vTip}`);
             if (!autoRun && payload.reasoning) {
               const think = String(payload.reasoning).replace(/\s+/g, ' ').trim();
@@ -2422,13 +2739,8 @@
           }
         }
       } else if (type === 'HW_STOPPED') {
-        if (detecting || stopRequested) return;
-        answerPauseReason = '答题队列已停止';
-        stopRequested = false;
-        setBusy(false);
-        /* 队列停下（含风控/验证暂停）必须让人看见原因，别把面板留在收起状态。 */
-        revealAutoCollapsed();
-        log('队列已停止');
+        if (detecting || stopRequested || payload.requestId !== String(answerEpoch)) return;
+        stopAnswering('已在其他页面开始答题，本页已停止');
       } else if (type === 'HW_WATCH_FINISHED') {
         setWatchLine('');
         if (payload.cancelled) log('刷课：已停止：' + (payload.reason || '队列已取消'));

@@ -3,7 +3,12 @@
    只在模型漏题/空答时补问缺的题。 */
 export function startBatchQueue(items, request, isCurrent = () => true, concurrency = 2) {
   const batches = [];
-  for (let i = 0; i < items.length; i += 5) batches.push(items.slice(i, i + 5));
+  for (const item of items) {
+    const batch = batches.at(-1);
+    // 图片请求失败时，前后的纯文字题不应一起拿不到答案。
+    if (!batch || batch.length === 5 || !!batch[0].images?.length !== !!item.images?.length) batches.push([item]);
+    else batch.push(item);
+  }
   const deferred = new Map(items.map(item => {
     let resolve;
     const promise = new Promise(r => { resolve = r; });

@@ -217,7 +217,7 @@ async function detectPage(payload, sender) {
   const host = new URL(sender.url || sender.tab?.url || 'about:blank').hostname;
   if (tabId == null || !/(^|\.)(?:chaoxing\.com|yooc\.me)$/i.test(host)) throw new Error('只支持在超星/优课页面检测题目');
   if (detectingTabs.has(tabId)) throw new Error('正在识别题目，请等待本次检测完成');
-  const operation = { cancelled: false };
+  const operation = { cancelled: false, frameId: sender.frameId };
   detectingTabs.set(tabId, operation);
   try {
     const cfg = await getConfig();
@@ -235,8 +235,8 @@ async function detectPage(payload, sender) {
       if (operation.cancelled) throw new Error('已取消识别，请重新检测');
       return result;
     }, (current, total) => {
-      sendTab(tabId, { type: 'HW_DETECT_PROGRESS', payload: { requestId: payload.requestId, current, total } });
-    });
+      sendTab(tabId, { type: 'HW_DETECT_PROGRESS', payload: { requestId: payload.requestId, current, total } }, operation.frameId);
+    }, cfg.engine === 'bridge' ? 1 : 2);
     return { ok: true, questions };
   } finally {
     detectingTabs.delete(tabId);
@@ -244,10 +244,9 @@ async function detectPage(payload, sender) {
 }
 
 /* 暂停当前队列（风控/多次失败共用），发通知 + 面板红字 */
-function pauseRun(tabId, reason) {
+function pauseRun(tabId, reason, item) {
   const pausedRun = run;
   cancelRun(pausedRun);
-  const item = pausedRun?.items.find(i => i.status === 'failed');
   const question = item?.q && [item.q.stem, ...(item.q.options || []).map(option => `${option.key}. ${option.text}`)].join('\n');
   recordIssue({ stage: '答题失败', message: item?.error || reason, question, answer: item?.raw || item?.answer?.answer, url: pausedRun?.sourceUrl }, { tab: { id: tabId }, frameId: pausedRun?.frameId })
     .catch(e => {
@@ -364,9 +363,9 @@ async function askEngine(cfg, q, auto = false) {
 
 /* 单题解析：只取文本，不填写、不入缓存。mode = answer | analysis | analysisOnly */
 async function analyzeOne(q, mode, cfg) {
-  const messages = buildAnalyzeMessages(q, mode);
+  const messages = attachImages(buildAnalyzeMessages(q, mode), q._images);
   const r = cfg.engine === 'bridge'
-    ? await requestWithBridge(attachImages(messages, q._images), cfg.bridge)
+    ? await requestWithBridge(messages, cfg.bridge)
     : await requestWithAPI(messages, cfg.api);
   const text = String(r?.raw || '').trim();
   if (!text) throw new Error('AI 未返回内容，请重试');
@@ -544,6 +543,7 @@ function cacheSet(key, val) {
 }
 
 async function fillAnswer(activeRun, index, payload) {
+  if (activeRun.cancelled || run !== activeRun) return false;
   const item = activeRun.items[index];
   item.fillToken = crypto.randomUUID();
   item.status = 'answered';
@@ -564,13 +564,13 @@ async function fillAnswer(activeRun, index, payload) {
     item.status = 'failed';
     item.error = '页面填写回执超时，已停止；请刷新页面（F5）后核对';
     sendTab(activeRun.tabId, { type: 'HW_STATUS', payload: { index, status: 'failed', error: item.error, requestId: activeRun.requestId } }, activeRun.frameId);
-    await pauseRun(activeRun.tabId, item.error);
+    await pauseRun(activeRun.tabId, item.error, item);
   }
   /* 单个题填写失败（页面结构变化、选项点不动等）只跳过本题，不拖累后面整批：
      暂停只留给回执超时（上面已 pauseRun）和用户主动停止。
      用户 2026-10-28 反馈「后面总是剩题」，就是人工模式下一题失败把剩余队列整段丢掉了。 */
   if (activeRun.cancelled || run !== activeRun) return false;
-  return item.status === 'filled' || item.status === 'failed';
+  return item.status === 'filled' || item.status === 'failed' || item.status === 'skipped';
 }
 
 function cancelRun(activeRun) {
@@ -580,7 +580,10 @@ function cancelRun(activeRun) {
   activeRun.pendingFill?.resolve();
 }
 
-async function startRun(questions, tabId, sourceUrl, auto = false, requestId, frameId) {
+async function startRun(questions, tabId, sourceUrl, auto = false, requestId, frameId, wholePage = false) {
+  if (run && !run.cancelled && !run.finished && (run.tabId !== tabId || run.frameId !== frameId)) {
+    sendTab(run.tabId, { type: 'HW_STOPPED', payload: { requestId: run.requestId } }, run.frameId);
+  }
   cancelRun(run);
   const activeRun = { tabId, sourceUrl, requestId, frameId, engine: null, provider: null, auto: false, cancelled: false,
     items: questions.map((q) => ({ q, status: 'queued', answer: null, error: null })) };
@@ -590,6 +593,7 @@ async function startRun(questions, tabId, sourceUrl, auto = false, requestId, fr
   activeRun.engine = cfg.engine;
   activeRun.provider = cfg.bridge?.provider || 'doubao';
   activeRun.auto = auto && cfg.engine === 'api';
+  const continueOnUnavailable = wholePage && cfg.engine === 'api' && /\/exam-ans\/(?:mooc2\/)?exam\//i.test(sourceUrl || '');
   if (cfg.engine === 'bridge') {
     try { await openBridgeView(tabId, cfg.bridge); }
     catch (e) {
@@ -602,16 +606,20 @@ async function startRun(questions, tabId, sourceUrl, auto = false, requestId, fr
     item.q._decision !== 'skip' && item.q._decision !== 'rewrite' && !item.q._imageError &&
     ['choice', 'multi', 'judge', 'blank'].includes(item.q.type)
       ? [{ id: String(index), question: item.q, images: item.q._images || [] }] : []) : [];
-  const cacheEntries = await Promise.all(candidates.map(async item => {
-    if (item.question._refresh || (activeRun.auto && item.question._retry)) return [item.id, null];
-    try {
-      const answer = await cached(await cacheKeyOf(item.question, (cfg.engine === 'bridge' ? 'bridge' : (cfg.api?.model || 'auto'))));
-      return [item.id, answer?.verified === true && !/采用初答|先刷完|复核不一致|复核失败/.test(answer.note || '') ? answer : null];
-    } catch { return [item.id, null]; }
+  const salt = cfg.engine === 'bridge' ? 'bridge' : (cfg.api?.model || 'auto');
+  const readCache = async question => {
+    const key = await cacheKeyOf(question, salt);
+    const skip = question._refresh || (activeRun.auto && question._retry);
+    const entry = skip ? null : await cached(key);
+    const trusted = entry?.verified === true && !/采用初答|先刷完|复核不一致|复核失败/.test(entry.note || '');
+    return { key, answer: trusted ? entry : null };
+  };
+  const preparedCache = new Map();
+  await Promise.all(candidates.map(async item => {
+    preparedCache.set(item.id, await readCache(item.question).catch(() => null));
   }));
   if (activeRun.cancelled || run !== activeRun) return { ok: false, error: '本次答题已取消' };
-  const preparedCache = new Map(cacheEntries);
-  const batchItems = candidates.filter(item => !preparedCache.get(item.id));
+  const batchItems = candidates.filter(item => !preparedCache.get(item.id)?.answer);
   const batchQueue = batchItems.length ? startBatchQueue(batchItems,
     batch => cfg.engine === 'bridge' ? answerBatchWithBridge(batch, cfg.bridge) : answerBatchWithAPI(batch, cfg.api),
     () => !activeRun.cancelled && run === activeRun, cfg.engine === 'bridge' ? 1 : 2) : null;
@@ -620,6 +628,12 @@ async function startRun(questions, tabId, sourceUrl, auto = false, requestId, fr
     for (let i = 0; i < activeRun.items.length; i++) {
       if (activeRun.cancelled || run !== activeRun) return;
       const item = activeRun.items[i];
+      if (item.q._imageError) {
+        item.status = 'failed';
+        item.error = '题目图片无法读取：' + item.q._imageError;
+        sendTab(tabId, { type: 'HW_STATUS', payload: { index: i, status: item.status, error: item.error, requestId: activeRun.requestId } }, activeRun.frameId);
+        continue;
+      }
       // 面板逐题决策：skip=已写且正确（跳过） / rewrite=写错（用参考答案改写） / ask=问引擎
       if (item.q._decision === 'skip') {
         item.status = 'skipped';
@@ -635,11 +649,8 @@ async function startRun(questions, tabId, sourceUrl, auto = false, requestId, fr
       item.status = 'asking';
       sendTab(tabId, { type: 'HW_STATUS', payload: { index: i, status: 'asking', requestId: activeRun.requestId } }, activeRun.frameId);
       try {
-        if (item.q._imageError) throw new Error('题目图片无法读取：' + item.q._imageError);
-        const key = await cacheKeyOf(item.q, (cfg.engine === 'bridge' ? 'bridge' : (cfg.api?.model || 'auto')));
-        let ans = item.q._refresh || (activeRun.auto && item.q._retry) ? null :
-          preparedCache.has(String(i)) ? preparedCache.get(String(i)) : await cached(key);
-        if (ans && (ans.verified !== true || /采用初答|先刷完|复核不一致|复核失败/.test(ans.note || ''))) ans = null;
+        const { key, answer } = preparedCache.get(String(i)) || await readCache(item.q);
+        let ans = answer;
         if (activeRun.cancelled || run !== activeRun) return;
         const fromCache = !!ans;
         if (!ans) {
@@ -669,12 +680,14 @@ async function startRun(questions, tabId, sourceUrl, auto = false, requestId, fr
         if (!recoverable) sendTab(tabId, { type: 'HW_STATUS', payload: { index: i, status: 'failed', error: item.error, answerPreview: item.raw, requestId: activeRun.requestId } }, activeRun.frameId);
         // 风控/验证类错误：第一次就暂停队列，不去撞验证码
         if (cfg.engine === 'bridge' && RISKY_RE.test(item.error)) {
-          return pauseRun(tabId, '豆包需要人工确认，队列已暂停：' + item.error);
+          const provider = activeRun.provider === 'deepseek' ? 'DeepSeek' : '豆包';
+          return pauseRun(tabId, provider + '需要人工确认，队列已暂停：' + item.error, item);
         }
         // 鉴权失败：Key 无效/不匹配，继续跑只会全部失败，立即暂停
         if (AUTH_RE.test(item.error)) {
-          return pauseRun(tabId, 'API 鉴权失败（Key 无效或与接口地址不匹配）。包月套餐（如火山 Coding Plan）必须选对应供应商预设、用 /api/coding 专用地址：' + item.error.slice(0, 110));
+          return pauseRun(tabId, 'API 鉴权失败（Key 无效或与接口地址不匹配）。包月套餐（如火山 Coding Plan）必须选对应供应商预设、用 /api/coding 专用地址：' + item.error.slice(0, 110), item);
         }
+        if (unavailable && !recoverable && continueOnUnavailable) continue;
         if (recoverable) {
           const options = (item.q.options || []).map(option => option.key).filter(key => /^[A-H]$/.test(key));
           const slots = item.q.slotOptions || [];
@@ -698,19 +711,16 @@ async function startRun(questions, tabId, sourceUrl, auto = false, requestId, fr
             }
             // 用户授权的刷课/豆包兜底均不写入可信答案缓存。
             if (!(await fillAnswer(activeRun, i, { answer: guess, note, fallback: true, answerPreview: item.raw }))) return;
-          } else if (activeRun.auto || cfg.engine === 'bridge') {
-            /* 无人值守且没有可用选项（如没有可选项的填空）：不编造文本，本题留空继续后面的题。 */
-            sendTab(tabId, { type: 'HW_STATUS', payload: { index: i, status: 'failed', error: item.error, answerPreview: item.raw, requestId: activeRun.requestId } }, activeRun.frameId);
           } else {
-            /* 人工模式没有可用的初答/选项：照实报失败并暂停，等人处理。 */
             sendTab(tabId, { type: 'HW_STATUS', payload: { index: i, status: 'failed', error: item.error, answerPreview: item.raw, requestId: activeRun.requestId } }, activeRun.frameId);
-            return pauseRun(tabId, item.error.slice(0, 140));
+            if (!guessAllowed) return pauseRun(tabId, item.error.slice(0, 140), item);
           }
         } else {
           // 非内容错误仍暂停，避免在页面或桥接异常时继续操作。
-          return pauseRun(tabId, item.error.slice(0, 140));
+          return pauseRun(tabId, item.error.slice(0, 140), item);
         }
       }
+      if (i === activeRun.items.length - 1) break;
       if (cfg.engine === 'bridge') {
         // 按用户配置的间隔等待，控制连续请求频率
         const { delayMin = 3000, delayMax = 8000 } = cfg.bridge || {};
@@ -721,6 +731,7 @@ async function startRun(questions, tabId, sourceUrl, auto = false, requestId, fr
       }
     }
     if (activeRun.cancelled || run !== activeRun) return;
+    activeRun.finished = true;
     const filled = activeRun.items.filter((it) => it.status === 'filled').length;
     const failed = activeRun.items.filter((it) => it.status === 'failed').length;
     const skipped = activeRun.items.filter((it) => it.status === 'skipped').length;
@@ -974,6 +985,15 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           return next;
         });
         sendResponse({ ok: true, config });
+      } else if (type === 'RESET_CONFIG') {
+        /* 恢复默认设置：整体回 DEFAULT_CONFIG，只保留当前 Key（密钥不算设置，丢了要重新申请） */
+        const config = await writeConfig(async () => {
+          const current = await getConfig();
+          const next = { ...structuredClone(DEFAULT_CONFIG), api: { ...DEFAULT_CONFIG.api, apiKey: current.api?.apiKey || '' } };
+          await chrome.storage.local.set({ config: next });
+          return next;
+        });
+        sendResponse({ ok: true, config });
       } else if (type === 'CHECK_UPDATE') {
         sendResponse(await checkUpdate(payload.force, payload.cacheOnly));
       } else if (type === 'HW_RUN_UPDATE') {
@@ -989,13 +1009,13 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         await openSettings(section);
         sendResponse({ ok: true });
       } else if (type === 'HW_START') {
-        sendResponse(await startRun(payload.questions || [], tabId, sender.url || sender.tab?.url, payload.auto === true, payload.requestId, sender.frameId));
+        sendResponse(await startRun(payload.questions || [], tabId, sender.url || sender.tab?.url, payload.auto === true, payload.requestId, sender.frameId, payload.wholePage === true));
       } else if (type === 'HW_FILLED') {
         const it = run?.items[payload.index];
         if (!it || it.status !== 'answered' || run.tabId !== tabId || (run.frameId != null && sender.frameId !== run.frameId) || (it.fillToken && payload.fillToken !== it.fillToken) || run.cancelled) return sendResponse({ ok: true });
         if (run.pendingFill?.item === it) run.pendingFill.resolve();
         if (payload.ok) {
-          it.status = 'filled';
+          it.status = payload.skipped === true ? 'skipped' : 'filled';
           return sendResponse({ ok: true });
         }
         // 填写失败：本题不再重试，但默认继续后面的题（用户 2026-10-28：后面总是剩题）
@@ -1005,7 +1025,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
           sendTab(run.tabId, { type: 'HW_STATUS', payload: { index: payload.index, status: 'failed', error: it.error, requestId: run.requestId } }, run.frameId);
           /* 只有必须人工介入的失败（验证码/人脸/登录墙/鉴权）才停整轮；
              页面一时读不到状态、某个选项点不动，跳过本题继续，别把剩下的题全扔了。 */
-          if (RISKY_RE.test(it.error) || AUTH_RE.test(it.error)) pauseRun(run.tabId, '填写失败，队列已暂停：' + it.error);
+          if (RISKY_RE.test(it.error) || AUTH_RE.test(it.error)) pauseRun(run.tabId, '填写失败，队列已暂停：' + it.error, it);
         }
         sendResponse({ ok: true });
       } else if (type === 'HW_WATCH_ACCESS_REQUEST') {
@@ -1281,9 +1301,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
         });
         sendResponse({ ok: true, list });
       } else if (type === 'HW_STOP') {
-        if (run?.tabId === tabId) cancelRun(run);
+        if (run?.tabId === tabId && (run.frameId == null || run.frameId === sender.frameId)) cancelRun(run);
         const detection = detectingTabs.get(tabId);
-        if (detection) detection.cancelled = true;
+        if (detection && detection.frameId === sender.frameId) detection.cancelled = true;
         sendResponse({ ok: true });
       } else if (type === 'HW_RERUN') {
         sendResponse(await rerunOne(payload.index, tabId, payload.requestId, sender.frameId));
